@@ -15,8 +15,9 @@
  *                   inverted and the digits are scanned); the next digit to the left lights
  *                   segment g during a wrong-code flash
  *   led[7:0]     -> mirror SW8..SW15, or the room 4 ANSWER KEY while SW3 is up (see below)
- *   led[13:8]    -> uio_out[5:0] (LED11 = busy,
- *   LED12 = serial out, LED13 = buzzer)   led[14] -> door pulse, stretched
+ *   led[12:8]    -> uio_out[4:0] (LED11 = busy, LED12 = serial out)
+ *   led[13]      -> buzzer activity, stretched (lit for ~0.2 s after the buzzer pin last went high)
+ *   led[14]      -> door pulse, stretched
  *   led[15]      -> the design clock (see it move in step and slow mode)
  *
  * ANSWER KEY (wrapper-only test aid, off by default, not part of the design): the wrapper keeps
@@ -114,12 +115,14 @@ module top #(
   assign ja_out = uio_out[7:3];
 
   // ---- LEDs: stretch the one-microsecond door pulse so it can be seen ----
-  reg [$clog2(STRETCH_CYCLES+1)-1:0] door_cnt = 0, wrong_cnt = 0;
+  reg [$clog2(STRETCH_CYCLES+1)-1:0] door_cnt = 0, wrong_cnt = 0, buzz_cnt = 0;
   always @(posedge clk) begin
     if (uio_out[6]) door_cnt <= STRETCH_CYCLES;
     else if (door_cnt != 0) door_cnt <= door_cnt - 1'b1;
     if (uio_out[7]) wrong_cnt <= STRETCH_CYCLES;
     else if (wrong_cnt != 0) wrong_cnt <= wrong_cnt - 1'b1;
+    if (uio_out[5]) buzz_cnt <= STRETCH_CYCLES;
+    else if (buzz_cnt != 0) buzz_cnt <= buzz_cnt - 1'b1;
   end
 
   // ---- room 4 answer key (wrapper only) ----
@@ -145,7 +148,7 @@ module top #(
   end
   wire [7:0] key = (seed_hi_cap ^ 8'h5C) + {2'b00, key_idx, 2'b00, key_idx};
 
-  assign led = {tt_clk_raw, door_cnt != 0, uio_out[5:0],
+  assign led = {tt_clk_raw, door_cnt != 0, buzz_cnt != 0, uio_out[4:0],
                 (key_sw & seen_door) ? key : sw[15:8]};
 
   // ---- display, time-multiplexed (active-low segments and anodes) ----
