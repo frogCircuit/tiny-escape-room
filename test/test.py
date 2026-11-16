@@ -546,7 +546,8 @@ async def solve_room5(dut):
 
 
 async def to_room(dut, n):
-    for solver in (solve_room0, solve_room1, solve_room2, solve_room3, solve_room4, solve_room5)[:n]:
+    for solver in (solve_room0, solve_room1, solve_room2, solve_room3, solve_room4, solve_room5,
+                   solve_room6, solve_room7, solve_room8)[:n]:
         await solver(dut)
     assert cur_room(dut) == n
 
@@ -885,3 +886,214 @@ async def test_room5_dump_clock_count_off_by_one(dut):
     await read_bits(dut, 16)
     await send_bits(dut, CMD_UNLOCK, 8)
     assert cur_room(dut) == 6
+
+
+
+# ============================================================ rooms 6, 7 (stub), 8
+
+import random
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "solver"))
+import room6  # noqa: E402  (solver/room6.py: the same helper a player runs)
+import room8  # noqa: E402  (solver/room8.py)
+
+
+async def send_bit_read(dut, b):
+    """Room 6: send one bit, then read the ciphertext bit that comes back."""
+    await serial_bit(dut, b)
+    return (int(dut.uio_out.value) >> SEROUT_BIT) & 1
+
+
+async def known_plaintext(dut, n=32):
+    bits = [await send_bit_read(dut, 0) for _ in range(n)]
+    dut.uio_in.value = 0
+    return bits
+
+
+async def send_answer(dut, bits):
+    await press(dut, 0x00)                   # submit: the next 16 bits are the answer
+    for b in bits:
+        await serial_bit(dut, b)
+    dut.uio_in.value = 0
+
+
+async def solve_room6(dut):
+    ks = await known_plaintext(dut, 32)
+    s0 = room6.recover_state(ks)
+    await send_answer(dut, room6.answer_bits(s0, 32))
+
+
+async def solve_room7(dut):
+    await press(dut, 0x77)                   # temporary stub until M6
+
+
+async def enter_message(dut, m):
+    for b in room8.to_bytes(m):
+        await press(dut, b)
+    await ClockCycles(dut.clk, 40)           # 32 cycles of CRC
+
+
+async def solve_room8(dut):
+    tags = []
+    for m in (room8.M1, room8.M2, room8.M3):
+        await enter_message(dut, m)
+        tags.append(await read_bits(dut, 8))
+    fm, ft = room8.forge(room8.M1, room8.M2, room8.M3, *tags)
+    await enter_message(dut, fm)
+    await press(dut, ft)
+
+
+# ------------------------------------------------------------------ room 6
+
+@cocotb.test(skip=not RTL)
+async def test_room6_lfsr_is_maximal_length(dut):
+    assert room6.period() == 65535
+
+
+@cocotb.test(skip=not RTL)
+async def test_room6_keystream_matches_model(dut):
+    await init(dut)
+    await to_room(dut, 6)
+    lo = peek(dut, "seed") & 0xFF
+    load = ((lo ^ room6.C2) << 8) | lo
+    ks = await known_plaintext(dut, 32)
+    assert ks == room6.keystream(load, 32)[0]
+
+
+@cocotb.test(skip=not RTL)
+async def test_room6_solver_recovers_state_and_seed_lo(dut):
+    await init(dut)
+    doors = Pulses(dut, DOOR_BIT)
+    await to_room(dut, 6)
+    seed = peek(dut, "seed")
+    ks = await known_plaintext(dut, 32)
+    s0 = room6.recover_state(ks)
+    assert room6.seed_lo_from_load_state(s0) == seed & 0xFF   # the player's route to seed_lo
+    await send_answer(dut, room6.answer_bits(s0, 32))
+    assert cur_room(dut) == 7 and doors.n == 7
+
+
+@cocotb.test(skip=not RTL)
+async def test_room6_wrong_answer_no_early_exit_output_muted(dut):
+    await init(dut)
+    wrongs = Pulses(dut, WRONG_BIT)
+    await to_room(dut, 6)
+    ks = await known_plaintext(dut, 32)
+    s0 = room6.recover_state(ks)
+    bad = room6.answer_bits(s0, 32)
+    bad[0] ^= 1                              # first bit wrong
+    await press(dut, 0x00)
+    for i, b in enumerate(bad):
+        await serial_bit(dut, b)
+        assert (int(dut.uio_out.value) >> SEROUT_BIT) & 1 == 0, "output must be muted"
+        if i < 15:
+            assert wrongs.n == 0, f"verdict leaked after bit {i}"
+    dut.uio_in.value = 0
+    assert wrongs.n == 1 and cur_room(dut) == 6
+    # The player can still track the LFSR: 32 + 16 bits have been used.
+    await send_answer(dut, room6.answer_bits(s0, 48))
+    assert cur_room(dut) == 7
+
+
+@cocotb.test(skip=not RTL)
+async def test_room6_lfsr_only_moves_in_room6(dut):
+    await init(dut)
+    await to_room(dut, 5)
+    assert int(dut.user_project.u_room6.lfsr.value) == 0, "LFSR moved before room 6"
+    await solve_room5(dut)
+    await solve_room6(dut)
+    assert cur_room(dut) == 7
+    before = int(dut.user_project.u_room6.lfsr.value)
+    await send_bits(dut, 0xA5, 8)
+    assert int(dut.user_project.u_room6.lfsr.value) == before, "LFSR moved after room 6"
+
+
+# ------------------------------------------------------------------ room 7 stub
+
+@cocotb.test(skip=not RTL)
+async def test_room7_stub(dut):
+    await init(dut)
+    wrongs = Pulses(dut, WRONG_BIT)
+    await to_room(dut, 7)
+    await press(dut, 0x00)
+    assert cur_room(dut) == 7 and wrongs.n == 1
+    await solve_room7(dut)
+    assert cur_room(dut) == 8
+
+
+# ------------------------------------------------------------------ room 8
+
+@cocotb.test(skip=not RTL)
+async def test_room8_tags_match_reference_crc(dut):
+    await init(dut)
+    await to_room(dut, 8)
+    rng = random.Random(8)
+    for _ in range(6):
+        m = rng.getrandbits(32)
+        if m >> 24 == 0xAD:
+            continue
+        await enter_message(dut, m)
+        tag = await read_bits(dut, 8)
+        assert tag == room8.crc8(m), f"message {m:#010x}: tag {tag:#04x} vs {room8.crc8(m):#04x}"
+
+
+@cocotb.test(skip=not RTL)
+async def test_room8_xor_forgery_identity(dut):
+    """Design check: for equal-length messages and one init, crc(m1^m2^m3) == t1^t2^t3."""
+    rng = random.Random(3)
+    for _ in range(2000):
+        a, b, c = rng.getrandbits(32), rng.getrandbits(32), rng.getrandbits(32)
+        assert room8.crc8(a ^ b ^ c) == room8.crc8(a) ^ room8.crc8(b) ^ room8.crc8(c)
+
+
+@cocotb.test(skip=not RTL)
+async def test_room8_forgery_solver(dut):
+    await init(dut)
+    doors = Pulses(dut, DOOR_BIT)
+    await to_room(dut, 8)
+    await solve_room8(dut)
+    assert cur_room(dut) == 9 and doors.n == 9
+
+
+@cocotb.test(skip=not RTL)
+async def test_room8_ad_message_gives_no_tag_and_needs_a_valid_one(dut):
+    await init(dut)
+    wrongs = Pulses(dut, WRONG_BIT)
+    await to_room(dut, 8)
+    await enter_message(dut, room8.TARGET)
+    assert (await read_bits(dut, 8)) == 0, "no tag may come out for a 0xAD message"
+    await press(dut, room8.crc8(room8.TARGET) ^ 0x01)       # wrong tag
+    assert cur_room(dut) == 8 and wrongs.n == 1
+    await enter_message(dut, room8.TARGET)
+    await press(dut, room8.crc8(room8.TARGET))              # the right tag works
+    assert cur_room(dut) == 9
+
+
+@cocotb.test(skip=not RTL)
+async def test_room8_non_ad_message_takes_no_tag(dut):
+    """A fifth submit after a normal message starts a new message; it is not a tag check."""
+    await init(dut)
+    wrongs = Pulses(dut, WRONG_BIT)
+    doors = Pulses(dut, DOOR_BIT)
+    await to_room(dut, 8)
+    d0 = doors.n
+    await enter_message(dut, room8.M1)
+    await press(dut, room8.crc8(room8.M1))                  # its own tag: ignored as a check
+    assert cur_room(dut) == 8 and wrongs.n == 0 and doors.n == d0
+
+
+# ------------------------------------------- several seeds, including the edge values
+
+@cocotb.test(skip=not RTL)
+async def test_rooms_6_and_8_for_chosen_seeds(dut):
+    """Time the room 0 press so seed_lo hits chosen values, then play rooms 0 to 8."""
+    await init(dut)
+    await solve_room0(dut)
+    seed0 = peek(dut, "seed")              # seed with no extra delay
+    for target in (0x00, 0xFF, 0x5A, 0x81):
+        await init(dut)
+        await ClockCycles(dut.clk, (target - seed0) % 256)
+        await to_room(dut, 9)
+        seed = peek(dut, "seed")
+        assert seed & 0xFF == target, f"seed {seed:#06x}, wanted low byte {target:#04x}"

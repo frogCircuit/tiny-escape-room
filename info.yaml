@@ -30,6 +30,9 @@ project:
     - "rooms/room3.v"
     - "rooms/room4.v"
     - "rooms/room5.v"
+    - "rooms/room6.v"
+    - "rooms/room7.v"
+    - "rooms/room8.v"
     - "display.v"
     - "anim.v"
 

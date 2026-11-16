@@ -1,7 +1,8 @@
 /*
  * Hardware idea: a combinational lookup (a small ROM plus one adder) that gives
  * the value the active room expects right now. All constants are public, on
- * purpose; only the room 4 password depends on the per-run seed.
+ * purpose; only the room 4 password depends on the per-run seed, and room 8's
+ * value is the CRC that room computed.
  * Values are proposed first-pass constants.
  */
 `default_nettype none
@@ -12,6 +13,7 @@ module consts (
     input  wire [1:0]  r4_idx,     // room 4: which password byte is being checked
     input  wire [7:0]  seed_hi,    // room 4: high byte of the seed
     input  wire [1:0]  r5_state,   // room 5 hatch state
+    input  wire [7:0]  r8_crc,     // room 8: the CRC of the message, to check a tag
     output reg  [15:0] expected,   // value the shared comparator checks against
     output wire [7:0]  s1          // room 1 shortcut code
 );
@@ -25,6 +27,7 @@ module consts (
   localparam [7:0]  C1  = 8'h5C;     // room 4: P[i] = (seed_hi ^ C1) + i * 8'h11
   localparam [7:0]  CMD_DUMP   = 8'hA5;  // room 5: opens the debug port
   localparam [7:0]  CMD_UNLOCK = 8'h5A;  // room 5: second command
+  localparam [7:0]  K7  = 8'h77;     // room 7 TEMPORARY stub code (M6 replaces room 7)
 
   assign s1 = S1;
 
@@ -47,6 +50,8 @@ module consts (
       4'd2: expected = K2;
       4'd4: expected = {8'h00, p4};
       4'd5: expected = {8'h00, (r5_state == 2'd2) ? CMD_UNLOCK : CMD_DUMP};
+      4'd7: expected = {8'h00, K7};
+      4'd8: expected = {8'h00, r8_crc};
       default: expected = 16'h0000;
     endcase
   end

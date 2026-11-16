@@ -4,7 +4,7 @@
  *
  * Tiny Escape Room, top level. Hardware idea: a room counter gates ten small
  * puzzles; they share one comparator and one shift register, and the display
- * shows which room is open. Rooms 0 to 5 so far.
+ * shows which room is open. Rooms 0 to 8 so far (room 7 is a temporary stub).
  */
 
 `default_nettype none
@@ -40,10 +40,10 @@ module tt_um_tiny_escape_room #(
   // ---- room controller ----
   wire [3:0] room;
   wire [9:0] en;
-  wire       door0, door1, door2, door3, door4, door5;
-  wire       wrong0, wrong1, wrong2, wrong3, wrong4, wrong5;
-  wire       door_open = door0 | door1 | door2 | door3 | door4 | door5;
-  wire       wrong     = wrong0 | wrong1 | wrong2 | wrong3 | wrong4 | wrong5;
+  wire       door0, door1, door2, door3, door4, door5, door6, door7, door8;
+  wire       wrong0, wrong1, wrong2, wrong3, wrong4, wrong5, wrong6, wrong7, wrong8;
+  wire       door_open = door0 | door1 | door2 | door3 | door4 | door5 | door6 | door7 | door8;
+  wire       wrong     = wrong0 | wrong1 | wrong2 | wrong3 | wrong4 | wrong5 | wrong6 | wrong7 | wrong8;
   room_ctrl u_room_ctrl (.clk(clk), .rst_n(rst_n), .door_open(door_open), .room(room), .en(en));
 
   always @(posedge clk) begin
@@ -51,7 +51,7 @@ module tt_um_tiny_escape_room #(
     else if (door0) seed <= free_cnt;
   end
 
-  // ---- serial input: strobe + data bit, shifted into the shared register in rooms 2 and 5 ----
+  // ---- serial input: strobe + data bit (shifted into the shared register in rooms 2 and 5) ----
   wire serial_strobe, serial_bit;
   serial_in u_serial (
       .clk(clk), .rst_n(rst_n), .sclk(uio_in[2]), .sdata(uio_in[1]),
@@ -61,29 +61,30 @@ module tt_um_tiny_escape_room #(
   // ---- constants, shared comparator and shift register ----
   wire [2:0]  r1_state;
   wire [1:0]  r4_idx, r5_state;
+  wire [7:0]  r8_crc;
   wire [15:0] expected;
   wire [7:0]  s1;
   consts u_consts (
       .room(room), .r1_state(r1_state), .r4_idx(r4_idx), .seed_hi(seed[15:8]),
-      .r5_state(r5_state), .expected(expected), .s1(s1)
+      .r5_state(r5_state), .r8_crc(r8_crc), .expected(expected), .s1(s1)
   );
 
-  wire        match, r4_load;
+  wire        match, r4_load, r8_load, r8_shift;
   wire [7:0]  r4_byte;
   wire [31:0] shift_q;
   // what the comparator looks at depends on the room
   wire [15:0] cmp_a = en[2] ? shift_q[15:0] :
                       en[4] ? {8'h00, r4_byte} :
-                      en[5] ? {8'h00, shift_q[7:0]} : {8'h00, ui_in};
+                      (en[5] | en[8]) ? {8'h00, shift_q[7:0]} : {8'h00, ui_in};
   shared_regs u_shared (
       .clk(clk), .rst_n(rst_n),
-      .shift_en(serial_strobe & (en[2] | en[5])), .shift_in(serial_bit),
-      .load_byte(r4_load), .byte_in(ui_in), .shift_q(shift_q),
+      .shift_en((serial_strobe & (en[2] | en[5])) | r8_shift), .shift_in(serial_bit & ~r8_shift),
+      .load_byte(r4_load | r8_load), .byte_in(ui_in), .shift_q(shift_q),
       .cmp_a(cmp_a), .cmp_b(expected), .match(match)
   );
 
   // ---- rooms ----
-  wire r4_busy, r5_ser_out;
+  wire r4_busy, r5_ser_out, r6_ser_out, r8_ser_out;
   room0 u_room0 (.submit(submit), .en(en[0]), .match(match), .door_open(door0), .wrong(wrong0));
   room1 u_room1 (
       .clk(clk), .rst_n(rst_n), .submit(submit), .en(en[1]), .match(match),
@@ -103,6 +104,17 @@ module tt_um_tiny_escape_room #(
       .clk(clk), .rst_n(rst_n), .submit(submit), .en(en[5]), .strobe(serial_strobe),
       .match(match), .room(room), .state(r5_state), .door_open(door5), .wrong(wrong5),
       .ser_out(r5_ser_out)
+  );
+  room6 u_room6 (
+      .clk(clk), .rst_n(rst_n), .submit(submit), .en(en[6]), .load(door5),
+      .strobe(serial_strobe), .bit_in(serial_bit), .seed_lo(seed[7:0]),
+      .door_open(door6), .wrong(wrong6), .ser_out(r6_ser_out)
+  );
+  room7 u_room7 (.submit(submit), .en(en[7]), .match(match), .door_open(door7), .wrong(wrong7));
+  room8 u_room8 (
+      .clk(clk), .rst_n(rst_n), .submit(submit), .en(en[8]), .strobe(serial_strobe),
+      .match(match), .msg_hi(shift_q[31:24]), .load_byte(r8_load), .shift(r8_shift),
+      .crc(r8_crc), .door_open(door8), .wrong(wrong8), .ser_out(r8_ser_out)
   );
 
   // ---- display: room digit, with the animations on top ----
@@ -128,10 +140,9 @@ module tt_um_tiny_escape_room #(
       .seg_out(uo_out), .buzzer(buzzer)
   );
 
-  assign uio_out = {wrong_q, door_q, buzzer, r5_ser_out, r4_busy, 3'b000};
+  assign uio_out = {wrong_q, door_q, buzzer, r5_ser_out | r6_ser_out | r8_ser_out, r4_busy, 3'b000};
 
-  // List all unused inputs to prevent warnings (seed[7:0] is read from room 6 on;
-  // shift_q[31:16] from room 7 on)
-  wire _unused = &{ena, uio_in[7:3], en[9:6], seed[7:0], shift_q[31:16], room_seg[7], 1'b0};
+  // List all unused inputs to prevent warnings (en[9]: room 9 comes in M5)
+  wire _unused = &{ena, uio_in[7:3], en[9], room_seg[7], 1'b0};
 
 endmodule
