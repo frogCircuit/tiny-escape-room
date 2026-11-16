@@ -857,3 +857,31 @@ async def test_buzzer_silent_when_idle(dut):
     await wait_idle(dut)
     frames = await record(dut, 5000)
     assert not any(f[1] for f in frames)
+
+
+@cocotb.test(skip=not RTL)
+async def test_room5_dump_clock_count_off_by_one(dut):
+    """Hand-play mistakes: the dump needs exactly 16 serial clocks before 0x5A is framed."""
+    await init(dut)
+    wrongs = Pulses(dut, WRONG_BIT)
+    await to_room(dut, 5)
+
+    # One clock short: the first bit of 0x5A is eaten as the 16th dump clock, so only 7 of
+    # its bits count as a byte. There is no wrong-code feedback, and the door stays shut.
+    await send_bits(dut, CMD_DUMP, 8)
+    await read_bits(dut, 15)
+    await send_bits(dut, CMD_UNLOCK, 8)
+    assert cur_room(dut) == 5 and wrongs.n == 0, "15 dump clocks: expected silence, no door"
+
+    # Recovery: a submit resets the framing; do it again properly.
+    await press(dut, 0x00)
+    await send_bits(dut, CMD_DUMP, 8)
+    await read_bits(dut, 17)                 # one clock long: the extra bit joins the next byte
+    await send_bits(dut, CMD_UNLOCK, 8)
+    assert cur_room(dut) == 5 and wrongs.n == 1, "17 dump clocks: expected a wrong-byte pulse"
+
+    await press(dut, 0x00)
+    await send_bits(dut, CMD_DUMP, 8)
+    await read_bits(dut, 16)
+    await send_bits(dut, CMD_UNLOCK, 8)
+    assert cur_room(dut) == 6
