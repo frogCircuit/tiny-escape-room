@@ -87,3 +87,10 @@ and routes is not known.
    says room 7 will not fit.
 4. Alternative that removes the risk: a 1x2 tile. Its price and availability on this
    shuttle are not checked.
+
+## Decision (owner, Nov 15)
+
+No cuts until all rooms are built and a measurement shows the design does not fit.
+Rooms 7 and 9 are built as specified. Utilization cannot pass 100 %; the practical
+trigger is the flow failing to place or route. If that happens, the first step is the
+config's own remedy (raise `PL_TARGET_DENSITY_PCT`), then the cut list or a larger tile.
