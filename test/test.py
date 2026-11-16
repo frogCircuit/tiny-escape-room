@@ -807,12 +807,18 @@ async def test_anim_door_chase_chime_and_decimal_point(dut):
     frames = await record(dut, 14 * SIM_TICK)
     shown = dedupe([f[0] for f in frames])
     one_lap = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20]
-    assert shown == one_lap * 2 + [0x80 | SEG[1]], f"door frames: {[hex(s) for s in shown]}"
+    assert shown == one_lap + [0x80 | SEG[1]], f"door frames: {[hex(s) for s in shown]}"
+    # Three rising notes, two steps each, an octave apart. The first step is partial (the
+    # step clock is free-running), so only windows that are certainly inside one note are used.
     buzz = [f[1] for f in frames]
-    half = 6 * SIM_TICK
-    assert toggles(buzz[:half]) > 20, "chime note 1 missing"
-    assert toggles(buzz[half:2 * half]) > 10, "chime note 2 missing"
-    assert not any(buzz[2 * half + SIM_TICK:]), "buzzer must be silent after the chime"
+    t = SIM_TICK
+    n1 = toggles(buzz[0:t])
+    n2 = toggles(buzz[2 * t:3 * t])
+    n3 = toggles(buzz[4 * t:5 * t])
+    assert 100 <= n1 <= 150, f"note 1 toggles {n1}"
+    assert 200 <= n2 <= 300, f"note 2 toggles {n2} (expected about twice note 1)"
+    assert 400 <= n3 <= 600, f"note 3 toggles {n3} (expected about four times note 1)"
+    assert not any(buzz[7 * t:]), "buzzer must be silent after the chime"
     assert dp_on(dut) == 1
     # A new try clears the decimal point.
     await press(dut, 0x00)
