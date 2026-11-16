@@ -19,7 +19,7 @@ module top_tb;
   wire [6:0] seg; wire dp; wire [3:0] an; wire [15:0] led; wire [7:3] ja_out;
 
   top #(.CLK_HALF(2), .SLOW_HALF(8), .DEBOUNCE_CYCLES(40), .STRETCH_CYCLES(800),
-        .SCAN_BIT(3), .TICK_BITS(3)) dut (
+        .SCAN_BIT(3), .TICK_BITS(8)) dut (
       .clk(clk), .sw(sw), .mode_sw(mode_sw), .key_sw(key_sw), .key_idx(key_idx), .btnC(btnC), .btnD(btnD), .btnR(btnR),
       .btnU(btnU), .ja_out(ja_out), .seg(seg), .dp(dp), .an(an), .led(led));
 
@@ -96,18 +96,18 @@ module top_tb;
   endtask
 
   initial begin
-    #8000;                               // power-on reset, then the reset chase
+    #80000;                              // power-on reset, then the reset chase (6 ticks of 256 clocks)
     expect_digit(0, 0);
     expect_wrong_flash(0);
-    press(8'h00);  expect_wrong_flash(1);  #6000;  expect_digit(0, 0);  // wrong code
+    press(8'h00);  expect_wrong_flash(1);  #150000;  expect_digit(0, 0);  // wrong code
     #8000; expect_wrong_flash(0);        // the flash has ended
-    press(8'h3C);  #6000;  expect_digit(1, 1);                           // room 0 -> door, dp lit
+    press(8'h3C);  #150000;  expect_digit(1, 1);                           // room 0 -> door, dp lit
     check_key;
     press(8'h11); press(8'h6E); press(8'hA4); press(8'hD9);
-    #6000;  expect_digit(2, 1);                                          // room 1 -> door
+    #150000;  expect_digit(2, 1);                                          // room 1 -> door
     send16(16'hB3A5);                    // room 2: the frame over the serial controls
-    press(8'h00);  #6000;  expect_digit(3, 1);
-    btnD = 1; #1000; btnD = 0; #6000;    // reset button
+    press(8'h00);  #150000;  expect_digit(3, 1);
+    btnD = 1; #1000; btnD = 0; #150000;    // reset button
     expect_digit(0, 0);
     // step mode: the design clock follows btnU and nothing else
     mode_sw[1] = 1; #1000;

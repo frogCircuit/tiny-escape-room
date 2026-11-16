@@ -832,8 +832,8 @@ async def test_anim_wrong_blinks_twice_and_buzzes(dut):
     shown = dedupe([f[0] for f in frames])
     assert shown == [0xFF, 0x00, 0xFF, 0x00, SEG[0]], f"wrong frames: {[hex(s) for s in shown]}"
     buzz = [f[1] for f in frames]
-    assert toggles(buzz[:8 * SIM_TICK]) >= 3, "buzz missing"   # bit 11: ~4 toggles in 8 short steps
-    assert not any(buzz[9 * SIM_TICK:]), "buzzer must be silent afterwards"
+    assert toggles(buzz[:2 * SIM_TICK]) >= 8, "buzz missing during the first blink"
+    assert not any(buzz[3 * SIM_TICK:]), "the buzz must stop after the first blink"
 
 
 @cocotb.test(skip=not RTL)

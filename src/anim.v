@@ -4,14 +4,14 @@
  * wrong code blinks every segment twice, and after reset there is one short chase.
  * Otherwise the display just shows the room digit (with the decimal point lit after
  * a door opened, until the next try). The buzzer pin gets a tone taken straight
- * from free-running counter bits: a two-note chime for a door, a low buzz for a
+ * from free-running counter bits: a two-note chime for a door, a short low buzz for a
  * wrong code, silence otherwise. The step tick is the counter's terminal count, so
  * one step lasts 2^TICK_BITS clocks. Animations never gate any input.
  */
 `default_nettype none
 
 module anim #(
-    parameter TICK_BITS = 16         // one animation step = 2^TICK_BITS clocks
+    parameter TICK_BITS = 16         // one animation step = 2^TICK_BITS clocks (at least 8)
 ) (
     input  wire        clk,
     input  wire        rst_n,
@@ -73,7 +73,14 @@ module anim #(
     endcase
   end
 
-  // Tones from free counter bits (about 2 kHz and 1 kHz, and 250 Hz, at a 1 MHz clock)
-  assign buzzer = ~quiet & ((mode == DOOR)  ? (lap ? free_cnt[9] : free_cnt[8]) :
-                            (mode == WRONG) ? free_cnt[11] : 1'b0);
+  // Tones from free counter bits, chosen relative to the step tick so the sound keeps
+  // the same shape if TICK_BITS changes. At TICK_BITS = 16 and a 1 MHz clock they are
+  // about 1.95 kHz (bit 8) and 0.98 kHz (bit 9) for the chime, and 245 Hz (bit 11) for
+  // the wrong-code buzz. The buzz lasts only the first blink (steps 0 and 1), about 0.1 s.
+  wire note_hi = free_cnt[TICK_BITS-8];
+  wire note_lo = free_cnt[TICK_BITS-7];
+  wire buzz_lo = free_cnt[TICK_BITS-5];
+
+  assign buzzer = ~quiet & ((mode == DOOR)  ? (lap ? note_lo : note_hi) :
+                            (mode == WRONG) ? (buzz_lo & (step[2:1] == 2'b00)) : 1'b0);
 endmodule
