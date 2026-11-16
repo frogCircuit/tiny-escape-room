@@ -10,7 +10,9 @@
  *   SW2          -> slow mode: about 10 Hz, so a human can time room 4's busy pin
  *   btnU         -> manual clock in step mode (room 3 needs single-stepping)
  *   btnD         -> reset (hold it; in step mode also step the clock so the reset is seen)
- *   JA4..JA10    -> uio[3..7] outputs (busy, serial out, buzzer, door, wrong)
+ *   JA4, JA7..JA10 -> uio[3..7] outputs: JA4 busy, JA7 serial out, JA8 BUZZER, JA9 door, JA10 wrong.
+ *                 The Pmod names skip GND/3V3 (JA5, JA6, JA11, JA12), so JA8 is the 6th SIGNAL pin
+ *                 along the header, not the 8th; the 8th signal pin is JA10 (verified on the board).
  *   right digit  -> uo_out (the display is active-low and multiplexed, so segments are
  *                   inverted and the digits are scanned); the next digit to the left lights
  *                   segment g during a wrong-code flash
