@@ -5,6 +5,7 @@
     python3 solver/pico_run.py --check        # upload and import only; touches no GPIO
     python3 solver/pico_run.py --wiretest     # wiring loopback test (load fpga/pico_wiretest first)
     python3 solver/pico_run.py --gamecheck    # wires checked through the real game (game bitstream)
+    python3 solver/pico_run.py --show 1.0     # the whole game, pausing after each room to watch and listen
     python3 solver/pico_run.py --probe        # drives ui_in and the clock slowly: watch the board LEDs
 
 Uses the MicroPython raw REPL over the serial port (standard library only; no mpremote).
@@ -101,6 +102,8 @@ def main():
     ap.add_argument("--port")
     ap.add_argument("--first", type=int, default=0)
     ap.add_argument("--last", type=int, default=9)
+    ap.add_argument("--show", type=float, default=0,
+                    help="watch and listen: after each room let the clock run free for this many seconds")
     ap.add_argument("--wait", type=int, default=0,
                     help="wait exactly this many clock cycles before room 0, to aim at a seed")
     ap.add_argument("--jitter", type=int, default=20000,
@@ -133,7 +136,7 @@ def main():
     elif args.gamecheck:
         job, label = "import pico_bench\nok = pico_bench.gamecheck()", "the game wire check"
     else:
-        job = f"import pico_bench\nok = pico_bench.run({args.first}, {args.last}, jitter={args.jitter}, wait={args.wait})"
+        job = f"import pico_bench\nok = pico_bench.run({args.first}, {args.last}, jitter={args.jitter}, wait={args.wait}, show={args.show})"
         label = f"rooms {args.first} to {args.last}"
     print(f"running {label} on the Pico\n")
     out, err = pico.exec(drop + job, timeout=600, echo=True)

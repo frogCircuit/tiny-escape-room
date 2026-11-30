@@ -60,6 +60,17 @@ class TTPins:
     def clk(self, v):
         self._clk.value(v)
 
+    def clock_free(self, hz=1000000):
+        """Let the design clock run by itself (hardware PWM on the clock pin), so animations and
+        buzzer tones come out at their real speed and pitch (1 MHz is the demo board rate)."""
+        from machine import PWM
+        self._pwm = PWM(Pin(GP_CLK), freq=hz, duty_u16=32768)
+
+    def clock_step(self):
+        """Back to stepping the clock one edge at a time."""
+        self._pwm.deinit()
+        self._clk = Pin(GP_CLK, Pin.OUT, value=0)
+
     def rst_n(self, v):
         self._rst_n.value(v)
 
@@ -114,6 +125,16 @@ class Bench:
     def cycles(self, n):
         for _ in range(n):
             self.cycle()
+
+    def show(self, seconds):
+        """Let the clock run free for a while so the display animates and the buzzer sounds."""
+        try:
+            from time import sleep_ms
+        except ImportError:
+            return
+        self.p.clock_free()
+        sleep_ms(int(seconds * 1000))
+        self.p.clock_step()
 
     def clear_flags(self):
         self.door_seen = False
@@ -299,10 +320,12 @@ def room9(b):
 ROOMS = (room0, room1, room2, room3, room4, room5, room6, room7, room8_, room9)
 
 
-def run(first=0, last=9, pins=None, jitter=0, wait=0):
+def run(first=0, last=9, pins=None, jitter=0, wait=0, show=0):
     """Play rooms first..last. jitter > 0 waits a random 0..jitter clock cycles before the room 0
     press, like a human's timing, so every run gets a different seed. wait waits exactly that many
-    cycles instead (to aim at a chosen seed: the seed is the free counter at the room 0 press)."""
+    cycles instead (to aim at a chosen seed: the seed is the free counter at the room 0 press).
+    show > 0 is the watch-and-listen mode: after the reset, a deliberate wrong code, and every
+    room, the clock runs free for `show` seconds so the animations and chimes play at real speed."""
     b = Bench(pins if pins is not None else TTPins())
     if first == 0:
         b.reset()
@@ -314,6 +337,12 @@ def run(first=0, last=9, pins=None, jitter=0, wait=0):
             n = random.randint(0, jitter)
             print("waiting %d cycles before room 0, so the seed differs from run to run" % n)
             b.cycles(n)
+        if show:
+            print("reset animation (silent chase)")
+            b.show(show)
+            print("a deliberate wrong code in room 0: blinks twice, short buzz")
+            b.press(0x00)
+            b.show(show)
     else:
         print("starting at room %d: the display must already show %d" % (first, first))
     for r in range(first, last + 1):
@@ -326,6 +355,9 @@ def run(first=0, last=9, pins=None, jitter=0, wait=0):
             print("FAIL: room %d: no door pulse" % r)
             return False
         print("  door opened (wrong pulse %s)" % ("seen" if b.wrong_seen else "quiet"))
+        if show:
+            print("  watch: the door animation and chime" + (", then F" if r == 9 else ""))
+            b.show(show)
     print("PASS: rooms %d to %d opened" % (first, last))
     return True
 
