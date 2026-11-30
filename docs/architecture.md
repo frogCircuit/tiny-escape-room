@@ -93,7 +93,7 @@ Pins change at any time, so each one goes through two flip-flops before the desi
 holds the previous value, and "now high, before low" is a one-cycle pulse.
 
 ```mermaid
-flowchart LR
+flowchart TB
     BTN["uio 0"] --> F1["flop"] --> F2["flop"] --> P["prev flop"]
     F2 --> AND["F2 and not prev"]
     P --> AND
@@ -106,20 +106,21 @@ lines up with the clock edge it belongs to.
 ### The room counter
 
 ```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> R0: reset
-    R0 --> R1: door_open
-    R1 --> R2: door_open
-    R2 --> R3: door_open
-    R3 --> R4: door_open
-    R4 --> R5: door_open
-    R5 --> R6: door_open
-    R6 --> R7: door_open
-    R7 --> R8: door_open
-    R8 --> R9: door_open
-    R9 --> R9: won, display F
+flowchart TB
+    RST(["reset"]) --> ROW1
+    subgraph ROW1["rooms 0 to 4"]
+        direction LR
+        R0["room 0"] --> R1["room 1"] --> R2["room 2"] --> R3["room 3"] --> R4["room 4"]
+    end
+    subgraph ROW2["rooms 5 to 9"]
+        direction LR
+        R5["room 5"] --> R6["room 6"] --> R7["room 7"] --> R8["room 8"] --> R9["room 9"]
+    end
+    ROW1 -- "room 4 to room 5" --> ROW2
+    ROW2 -- "room 9 cleared" --> WON(["won: display F"])
 ```
+
+Each arrow is one `door_open` pulse from the room it leaves.
 
 `en = 1 << room` gives every room its own enable bit. A room that is not enabled ignores all input, so the room
 counter is the only progress gate.
@@ -290,7 +291,6 @@ command.
 
 ```mermaid
 stateDiagram-v2
-    direction LR
     [*] --> WaitA5
     WaitA5 --> WaitA5: other byte, wrong
     WaitA5 --> Dump: 0xA5
@@ -317,7 +317,6 @@ flowchart LR
 
 ```mermaid
 stateDiagram-v2
-    direction LR
     [*] --> Encrypt: room opens, LFSR loaded from seed_lo
     Encrypt --> Encrypt: each bit, out = bit xor keystream
     Encrypt --> Answer: submit
@@ -354,7 +353,6 @@ flowchart LR
 
 ```mermaid
 stateDiagram-v2
-    direction LR
     [*] --> Enter
     Enter --> Mix: 4th byte
     Mix --> Check: after 18 steps
@@ -429,7 +427,6 @@ flowchart LR
 
 ```mermaid
 stateDiagram-v2
-    direction LR
     [*] --> Door: reset, silent chase
     Idle --> Door: door pulse
     Idle --> Wrong: wrong pulse
