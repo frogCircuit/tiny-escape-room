@@ -4,7 +4,7 @@
  *
  * Tiny Escape Room, top level. Hardware idea: a room counter gates ten small
  * puzzles; they share one comparator and one shift register, and the display
- * shows which room is open. Rooms 0 to 8 so far (room 7 is a temporary stub).
+ * shows which room is open. Rooms 0 to 9 (room 7 is a temporary stub until M6).
  */
 
 `default_nettype none
@@ -40,10 +40,10 @@ module tt_um_tiny_escape_room #(
   // ---- room controller ----
   wire [3:0] room;
   wire [9:0] en;
-  wire       door0, door1, door2, door3, door4, door5, door6, door7, door8;
-  wire       wrong0, wrong1, wrong2, wrong3, wrong4, wrong5, wrong6, wrong7, wrong8;
-  wire       door_open = door0 | door1 | door2 | door3 | door4 | door5 | door6 | door7 | door8;
-  wire       wrong     = wrong0 | wrong1 | wrong2 | wrong3 | wrong4 | wrong5 | wrong6 | wrong7 | wrong8;
+  wire       door0, door1, door2, door3, door4, door5, door6, door7, door8, door9;
+  wire       wrong0, wrong1, wrong2, wrong3, wrong4, wrong5, wrong6, wrong7, wrong8, wrong9;
+  wire       door_open = door0 | door1 | door2 | door3 | door4 | door5 | door6 | door7 | door8 | door9;
+  wire       wrong     = wrong0 | wrong1 | wrong2 | wrong3 | wrong4 | wrong5 | wrong6 | wrong7 | wrong8 | wrong9;
   room_ctrl u_room_ctrl (.clk(clk), .rst_n(rst_n), .door_open(door_open), .room(room), .en(en));
 
   always @(posedge clk) begin
@@ -65,26 +65,26 @@ module tt_um_tiny_escape_room #(
   wire [15:0] expected;
   wire [7:0]  s1;
   consts u_consts (
-      .room(room), .r1_state(r1_state), .r4_idx(r4_idx), .seed_hi(seed[15:8]),
+      .room(room), .r1_state(r1_state), .r4_idx(r4_idx), .seed(seed),
       .r5_state(r5_state), .r8_crc(r8_crc), .expected(expected), .s1(s1)
   );
 
-  wire        match, r4_load, r8_load, r8_shift;
+  wire        match, r4_load, r8_load, r8_shift, r9_load;
   wire [7:0]  r4_byte;
   wire [31:0] shift_q;
   // what the comparator looks at depends on the room
-  wire [15:0] cmp_a = en[2] ? shift_q[15:0] :
+  wire [15:0] cmp_a = (en[2] | en[9]) ? shift_q[15:0] :
                       en[4] ? {8'h00, r4_byte} :
                       (en[5] | en[8]) ? {8'h00, shift_q[7:0]} : {8'h00, ui_in};
   shared_regs u_shared (
       .clk(clk), .rst_n(rst_n),
       .shift_en((serial_strobe & (en[2] | en[5])) | r8_shift), .shift_in(serial_bit & ~r8_shift),
-      .load_byte(r4_load | r8_load), .byte_in(ui_in), .shift_q(shift_q),
+      .load_byte(r4_load | r8_load | r9_load), .byte_in(ui_in), .shift_q(shift_q),
       .cmp_a(cmp_a), .cmp_b(expected), .match(match)
   );
 
   // ---- rooms ----
-  wire r4_busy, r5_ser_out, r6_ser_out, r8_ser_out;
+  wire r4_busy, r5_ser_out, r6_ser_out, r8_ser_out, r9_ser_out, won;
   room0 u_room0 (.submit(submit), .en(en[0]), .match(match), .door_open(door0), .wrong(wrong0));
   room1 u_room1 (
       .clk(clk), .rst_n(rst_n), .submit(submit), .en(en[1]), .match(match),
@@ -116,10 +116,15 @@ module tt_um_tiny_escape_room #(
       .match(match), .msg_hi(shift_q[31:24]), .load_byte(r8_load), .shift(r8_shift),
       .crc(r8_crc), .door_open(door8), .wrong(wrong8), .ser_out(r8_ser_out)
   );
+  room9 u_room9 (
+      .clk(clk), .rst_n(rst_n), .submit(submit), .en(en[9]), .strobe(serial_strobe),
+      .match(match), .seed(seed), .load_byte(r9_load), .door_open(door9), .wrong(wrong9),
+      .ser_out(r9_ser_out), .won(won)
+  );
 
   // ---- display: room digit, with the animations on top ----
   wire [7:0] room_seg;
-  display u_display (.digit(room), .dp(1'b0), .seg_out(room_seg));
+  display u_display (.digit(won ? 4'hF : room), .dp(1'b0), .seg_out(room_seg));
 
   // ---- registered one-cycle pulses for the optional companion board ----
   reg door_q, wrong_q;
@@ -140,9 +145,9 @@ module tt_um_tiny_escape_room #(
       .seg_out(uo_out), .buzzer(buzzer)
   );
 
-  assign uio_out = {wrong_q, door_q, buzzer, r5_ser_out | r6_ser_out | r8_ser_out, r4_busy, 3'b000};
+  assign uio_out = {wrong_q, door_q, buzzer, r5_ser_out | r6_ser_out | r8_ser_out | r9_ser_out, r4_busy, 3'b000};
 
-  // List all unused inputs to prevent warnings (en[9]: room 9 comes in M5)
-  wire _unused = &{ena, uio_in[7:3], en[9], room_seg[7], 1'b0};
+  // List all unused inputs to prevent warnings
+  wire _unused = &{ena, uio_in[7:3], room_seg[7], 1'b0};
 
 endmodule

@@ -33,6 +33,7 @@ project:
     - "rooms/room6.v"
     - "rooms/room7.v"
     - "rooms/room8.v"
+    - "rooms/room9.v"
     - "display.v"
     - "anim.v"
 

@@ -31,6 +31,9 @@ K0 = 0x3C
 K1 = (0x11, 0x6E, 0xA4, 0xD9)
 K2 = 0xB3A5
 CMD_DUMP = 0xA5
+C1 = 0x5C                   # room 4: password byte = (seed_hi ^ C1) + i * 0x11
+FLAG = "COCO-CAFE"          # room 9
+RUN_K = 0xA53C              # room 9: run code = seed ^ RUN_K
 
 
 class TTPins:
@@ -81,6 +84,7 @@ class Bench:
         self.p = pins
         self.runs = []          # lengths of the busy runs seen, in design clock cycles
         self._run = 0
+        self.leak = {}          # seed bytes learned on the way: 'hi' from room 4, 'lo' from room 6
         self.door_seen = False  # door pulse seen at some cycle since clear_flags()
         self.wrong_seen = False
         self.watch_buzzer = False   # count buzzer edges too (one more pin read per cycle)
@@ -214,7 +218,9 @@ def room4(b):
             b.clear_flags()
             n = attempt(b, known + [cand] + [0] * (3 - k))
             if b.door_seen:            # accepted: the whole password was right
-                print("  password", known + [cand] + [0] * (3 - k))
+                pw = known + [cand] + [0] * (3 - k)
+                b.leak["hi"] = pw[0] ^ C1          # P[0] = seed_hi ^ C1
+                print("  password", pw, "-> seed high byte 0x%02X" % b.leak["hi"])
                 return
             if n >= 16 * (k + 2):      # byte k right: the compare loop got further
                 known.append(cand)
@@ -239,6 +245,7 @@ def room6(b):
     s0 = lfsr.recover_state(ks)
     lo = lfsr.seed_lo_from_load_state(s0)
     print("  LFSR state 0x%04X, seed_lo 0x%02X" % (s0, lo))
+    b.leak["lo"] = lo
     b.press(0x00)                      # submit: the next 16 bits are the answer
     for bit in lfsr.answer_bits(s0, 32):
         b.serial_bit(bit)
@@ -268,13 +275,45 @@ def room8_(b):
     b.press(ft)
 
 
-ROOMS = (room0, room1, room2, room3, room4, room5, room6, room7, room8_)
+def room9(b):
+    """Enter the whole seed from the two leaks (high byte, then low byte); read the flag and run code."""
+    if "hi" not in b.leak or "lo" not in b.leak:
+        raise RuntimeError("room 9 needs the seed bytes from rooms 4 and 6: start the run at room 0 (or at least 4)")
+    seed = (b.leak["hi"] << 8) | b.leak["lo"]
+    print("  seed 0x%04X" % seed)
+    b.press(b.leak["hi"])
+    b.press(b.leak["lo"])
+    b.cycles(4)
+    if not b.door_seen:
+        return                          # run() reports the missing door
+    v = b.read_bits(88)                 # 88 serial bits: 9 flag characters, then the 16-bit run code
+    chars = "".join(chr((v >> (80 - 8 * i)) & 0xFF) for i in range(9))
+    run = v & 0xFFFF
+    print("  flag %s, run code 0x%04X" % (chars, run))
+    if chars != FLAG:
+        raise RuntimeError("flag is %r, expected %r" % (chars, FLAG))
+    if run != (seed ^ RUN_K) & 0xFFFF:
+        raise RuntimeError("run code 0x%04X, expected 0x%04X" % (run, (seed ^ RUN_K) & 0xFFFF))
 
 
-def run(first=0, last=8, pins=None):
+ROOMS = (room0, room1, room2, room3, room4, room5, room6, room7, room8_, room9)
+
+
+def run(first=0, last=9, pins=None, jitter=0, wait=0):
+    """Play rooms first..last. jitter > 0 waits a random 0..jitter clock cycles before the room 0
+    press, like a human's timing, so every run gets a different seed. wait waits exactly that many
+    cycles instead (to aim at a chosen seed: the seed is the free counter at the room 0 press)."""
     b = Bench(pins if pins is not None else TTPins())
     if first == 0:
         b.reset()
+        if wait:
+            print("waiting exactly %d cycles before room 0" % wait)
+            b.cycles(wait)
+        elif jitter:
+            import random
+            n = random.randint(0, jitter)
+            print("waiting %d cycles before room 0, so the seed differs from run to run" % n)
+            b.cycles(n)
     else:
         print("starting at room %d: the display must already show %d" % (first, first))
     for r in range(first, last + 1):

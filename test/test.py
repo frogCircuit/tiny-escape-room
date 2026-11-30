@@ -25,6 +25,13 @@ SEG = {
 WRONG_BIT = 7
 DOOR_BIT = 6
 
+# Room 9 (mirrored from src/rooms/room9.v): the flag, and the run code = seed xor RUN_K
+FLAG = b"COCO-CAFE"
+RUN_K = 0xA53C
+
+# What the player learns on the way: the seed bytes leaked by rooms 4 and 6 (cleared by init)
+LEAK = {}
+
 # Hierarchical peeks do not exist in the gate-level netlist.
 RTL = os.environ.get("GATES") != "yes"
 
@@ -47,6 +54,7 @@ async def init(dut):
     dut.ui_in.value = 0
     dut.uio_in.value = 0
     dut.rst_n.value = 0
+    LEAK.clear()
     await ClockCycles(dut.clk, 5)
     dut.rst_n.value = 1
     await ClockCycles(dut.clk, 2)
@@ -524,7 +532,9 @@ async def recover_password(dut, runs, doors):
 async def solve_room4(dut):
     """Fast path for tests of other rooms: read the seed instead of timing."""
     runs = Runs(dut, BUSY_BIT)
-    await attempt(dut, password(peek(dut, "seed")), runs)
+    pw = password(peek(dut, "seed"))
+    LEAK["hi"] = pw[0] ^ C1                  # the same byte the timing solver would recover
+    await attempt(dut, pw, runs)
 
 
 # ---- room 5: bytes over the serial pins, and the debug dump
@@ -546,10 +556,11 @@ async def solve_room5(dut):
 
 
 async def to_room(dut, n):
+    """Play the first n rooms. to_room(dut, 10) also plays room 9 (the room counter stays at 9)."""
     for solver in (solve_room0, solve_room1, solve_room2, solve_room3, solve_room4, solve_room5,
-                   solve_room6, solve_room7, solve_room8)[:n]:
+                   solve_room6, solve_room7, solve_room8, solve_room9)[:n]:
         await solver(dut)
-    assert cur_room(dut) == n
+    assert cur_room(dut) == min(n, 9)
 
 
 # ------------------------------------------------------------------ room 3
@@ -921,6 +932,7 @@ async def send_answer(dut, bits):
 async def solve_room6(dut):
     ks = await known_plaintext(dut, 32)
     s0 = room6.recover_state(ks)
+    LEAK["lo"] = room6.seed_lo_from_load_state(s0)
     await send_answer(dut, room6.answer_bits(s0, 32))
 
 
@@ -1097,3 +1109,115 @@ async def test_rooms_6_and_8_for_chosen_seeds(dut):
         await to_room(dut, 9)
         seed = peek(dut, "seed")
         assert seed & 0xFF == target, f"seed {seed:#06x}, wanted low byte {target:#04x}"
+
+
+# ------------------------------------------------------------------ room 9
+
+async def solve_room9(dut):
+    """Enter the seed from what rooms 4 and 6 leaked: high byte first, then the low byte."""
+    await press(dut, LEAK["hi"])
+    await press(dut, LEAK["lo"])
+
+
+async def solve_room4_timing(dut):
+    """Room 4 the way a player does it: password bytes from the busy pin timing only."""
+    runs = Runs(dut, BUSY_BIT)
+    doors = Pulses(dut, DOOR_BIT)
+    pw = await recover_password(dut, runs, doors)
+    LEAK["hi"] = pw[0] ^ C1
+
+
+async def play_all(dut):
+    """Rooms 0 to 9 with every leak recovered like a player (room 7 is still the stub)."""
+    for solver in (solve_room0, solve_room1, solve_room2, solve_room3, solve_room4_timing,
+                   solve_room5, solve_room6, solve_room7, solve_room8, solve_room9):
+        await solver(dut)
+
+
+async def read_flag(dut):
+    """88 serial bits: the 9 flag characters, then the 16-bit run code."""
+    v = await read_bits(dut, 88)
+    data = v.to_bytes(11, "big")
+    return data[:9], int.from_bytes(data[9:], "big")
+
+
+async def check_flag(dut, seed):
+    flag, run = await read_flag(dut)
+    assert flag == FLAG, f"flag {flag!r}"
+    assert run == (seed ^ RUN_K) & 0xFFFF, f"run code {run:#06x}, seed {seed:#06x}"
+    assert (await read_bits(dut, 8)) == 0, "the stream must end after the run code"
+
+
+@cocotb.test(skip=not RTL)
+async def test_full_run_reaches_the_flag(dut):
+    """Reset to flag in one go; both seed bytes recovered the way a player does."""
+    await init(dut)
+    doors = Pulses(dut, DOOR_BIT)
+    await play_all(dut)
+    seed = peek(dut, "seed")
+    assert cur_room(dut) == 9 and peek(dut, "won") == 1 and doors.n == 10
+    assert LEAK["hi"] == seed >> 8 and LEAK["lo"] == seed & 0xFF, f"leaks {LEAK}, seed {seed:#06x}"
+    await wait_idle(dut)
+    assert shown_digit(dut) == 0xF, "the display must show F"
+    await check_flag(dut, seed)
+
+
+@cocotb.test(skip=not RTL)
+async def test_room9_wrong_entries_and_alignment(dut):
+    await init(dut)
+    wrongs = Pulses(dut, WRONG_BIT)
+    doors = Pulses(dut, DOOR_BIT)
+    await to_room(dut, 9)
+    seed = peek(dut, "seed")
+    hi, lo = seed >> 8, seed & 0xFF
+    w, d = wrongs.n, doors.n
+    bad = [(hi, lo ^ 1), (hi ^ 0x80, lo), (hi ^ 1, lo ^ 1)]
+    if hi != lo:
+        bad.append((lo, hi))
+    for h, l in bad:
+        await press(dut, h)
+        await press(dut, l)
+        w += 1
+        assert wrongs.n == w and doors.n == d and cur_room(dut) == 9 and peek(dut, "won") == 0
+    assert (await read_bits(dut, 16)) == 0, "nothing may come out before the seed is right"
+    # a stray single byte misaligns the pair: the next full entry fails once, then it is aligned again
+    await press(dut, 0x55)
+    await press(dut, hi)
+    w += 1
+    assert wrongs.n == w and doors.n == d and peek(dut, "won") == 0
+    await press(dut, hi)
+    await press(dut, lo)
+    assert peek(dut, "won") == 1 and wrongs.n == w and doors.n == d + 1
+    # after the win submits are ignored and the stream is untouched
+    for b in (0x12, hi, lo):
+        await press(dut, b)
+    assert wrongs.n == w and doors.n == d + 1 and cur_room(dut) == 9
+    await check_flag(dut, seed)
+
+
+@cocotb.test(skip=not RTL)
+async def test_room9_ignored_before_room_9(dut):
+    """The entry register is only used in room 9: an early seed does nothing."""
+    await init(dut)
+    await solve_room0(dut)
+    seed = peek(dut, "seed")
+    await press(dut, seed >> 8)
+    await press(dut, seed & 0xFF)
+    assert cur_room(dut) == 1 and peek(dut, "won") == 0
+
+
+@cocotb.test(skip=not RTL)
+async def test_full_run_for_chosen_seeds(dut):
+    """Edge and ordinary seeds, hit by timing the room 0 press: every leak derivation still works."""
+    await init(dut)
+    await solve_room0(dut)
+    seed0 = peek(dut, "seed")              # seed with no extra delay
+    for target in (0x0000, 0xFFFF, 0x00FF, 0xFF00, 0xA55A):
+        await init(dut)
+        await ClockCycles(dut.clk, (target - seed0) % 65536)
+        await play_all(dut)
+        seed = peek(dut, "seed")
+        assert seed == target, f"seed {seed:#06x}, wanted {target:#06x}"
+        assert LEAK["hi"] == target >> 8 and LEAK["lo"] == target & 0xFF, f"seed {target:#06x}: leaks {LEAK}"
+        assert peek(dut, "won") == 1
+        await check_flag(dut, target)

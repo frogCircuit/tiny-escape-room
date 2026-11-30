@@ -11,7 +11,7 @@ module consts (
     input  wire [3:0]  room,
     input  wire [2:0]  r1_state,   // room 1 FSM state
     input  wire [1:0]  r4_idx,     // room 4: which password byte is being checked
-    input  wire [7:0]  seed_hi,    // room 4: high byte of the seed
+    input  wire [15:0] seed,       // room 4 uses the high byte; room 9 compares against all of it
     input  wire [1:0]  r5_state,   // room 5 hatch state
     input  wire [7:0]  r8_crc,     // room 8: the CRC of the message, to check a tag
     output reg  [15:0] expected,   // value the shared comparator checks against
@@ -32,7 +32,7 @@ module consts (
   assign s1 = S1;
 
   // i * 8'h11 for i = 0..3 is just {0,0,i,0,0,i}: wiring, no multiplier
-  wire [7:0] p4 = (seed_hi ^ C1) + {2'b00, r4_idx, 2'b00, r4_idx};
+  wire [7:0] p4 = (seed[15:8] ^ C1) + {2'b00, r4_idx, 2'b00, r4_idx};
 
   always @* begin
     expected = 16'h0000;
@@ -52,6 +52,7 @@ module consts (
       4'd5: expected = {8'h00, (r5_state == 2'd2) ? CMD_UNLOCK : CMD_DUMP};
       4'd7: expected = {8'h00, K7};
       4'd8: expected = {8'h00, r8_crc};
+      4'd9: expected = seed;
       default: expected = 16'h0000;
     endcase
   end

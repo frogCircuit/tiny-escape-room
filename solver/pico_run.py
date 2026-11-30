@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Copy the bench scripts to a Raspberry Pi Pico running MicroPython, and run them there.
 
-    python3 solver/pico_run.py --first 0 --last 8 [--port /dev/cu.usbmodemXXXX]
+    python3 solver/pico_run.py --first 0 --last 9 [--port /dev/cu.usbmodemXXXX]
     python3 solver/pico_run.py --check        # upload and import only; touches no GPIO
     python3 solver/pico_run.py --wiretest     # wiring loopback test (load fpga/pico_wiretest first)
     python3 solver/pico_run.py --gamecheck    # wires checked through the real game (game bitstream)
@@ -100,7 +100,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--port")
     ap.add_argument("--first", type=int, default=0)
-    ap.add_argument("--last", type=int, default=8)
+    ap.add_argument("--last", type=int, default=9)
+    ap.add_argument("--wait", type=int, default=0,
+                    help="wait exactly this many clock cycles before room 0, to aim at a seed")
+    ap.add_argument("--jitter", type=int, default=20000,
+                    help="random wait of up to this many clock cycles before room 0 (0 = none)")
     ap.add_argument("--check", action="store_true", help="upload and import only")
     ap.add_argument("--wiretest", action="store_true", help="loopback wiring test (wiretest bitstream)")
     ap.add_argument("--gamecheck", action="store_true", help="check the game's own signals (game bitstream)")
@@ -129,7 +133,7 @@ def main():
     elif args.gamecheck:
         job, label = "import pico_bench\nok = pico_bench.gamecheck()", "the game wire check"
     else:
-        job = f"import pico_bench\nok = pico_bench.run({args.first}, {args.last})"
+        job = f"import pico_bench\nok = pico_bench.run({args.first}, {args.last}, jitter={args.jitter}, wait={args.wait})"
         label = f"rooms {args.first} to {args.last}"
     print(f"running {label} on the Pico\n")
     out, err = pico.exec(drop + job, timeout=600, echo=True)

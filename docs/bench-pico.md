@@ -77,11 +77,17 @@ Notes:
 4. Play the game:
 
        python3 solver/pico_run.py --check              # copy files, import only, no GPIO touched
-       python3 solver/pico_run.py --first 0 --last 8   # rooms 0 to 8, each confirmed by its door pulse
+       python3 solver/pico_run.py                      # rooms 0 to 9, each confirmed by its door pulse
 
 busy and serial out are proven by the loopback test and then used by the full run (rooms 4 to 8).
-Room 7 is a stub (it accepts 0x77) until M6, and room 9 does not exist yet. Starting later
-(`--first 5`) skips the reset, so the display must already show that room.
+Room 7 is a stub (it accepts 0x77) until M6. The run waits a random 0 to 20000 clock cycles before
+room 0 (`--jitter N`, `--jitter 0` for none), so each run gets a different seed; `--wait N` waits
+exactly N cycles to aim at a seed (on this bench the seed with no wait is 10, so `--wait 65525` gives
+0xFFFF and `--wait 65526` gives 0x0000). Room 9 needs the seed bytes from rooms 4 and 6, so a run
+that starts later than room 4 cannot play it. Starting later (`--first 5`) skips the reset, so the
+display must already show that room.
+
+Room 9 prints the seed it entered, the flag (`COCO-CAFE`) and the run code (the seed xor 0xA53C).
 
 ## What was checked without the board
 
