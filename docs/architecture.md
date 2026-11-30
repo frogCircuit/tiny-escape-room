@@ -12,67 +12,60 @@ Clearing it adds one to the counter. All rooms share one 32-bit shift register a
 which is why ten rooms fit in one tile.
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph PINS_IN["Input pins"]
+        direction LR
         UI["ui_in 7:0<br/>switches"]
         SUB["uio 0<br/>submit"]
-        SD["uio 1<br/>serial data"]
-        SC["uio 2<br/>serial clock"]
+        SER["uio 1, uio 2<br/>serial data, clock"]
     end
 
     subgraph SYNC["Synchronizers"]
+        direction LR
         SE["submit_edge<br/>one-cycle pulse"]
         SI["serial_in<br/>strobe + bit"]
     end
 
-    subgraph SHARED["Shared datapath"]
-        SR["shared_regs<br/>32-bit shift register"]
-        CMP["16-bit comparator"]
-        K["consts<br/>expected value"]
-        FC["free_counter<br/>16 bits"]
-        SEED["seed register<br/>16 bits"]
+    subgraph CORE[" "]
+        direction LR
+        RC["room_ctrl<br/>room counter 0..9"]
+        R["room0 ... room9<br/>only the enabled room acts"]
+        subgraph SHARED["Shared datapath"]
+            SR["shared_regs<br/>32-bit shift register<br/>+ 16-bit comparator"]
+            K["consts<br/>expected value"]
+            FC["free_counter<br/>16 bits"]
+            SEED["seed register"]
+        end
     end
-
-    subgraph ROOMS["Rooms"]
-        R["room0 ... room9<br/>only en N is active"]
-    end
-
-    RC["room_ctrl<br/>room counter 0..9"]
 
     subgraph OUT["Output side"]
+        direction LR
         DISP["display<br/>digit to segments"]
-        AN["anim<br/>animations + buzzer"]
+        AN["anim<br/>animation + buzzer"]
     end
 
-    SUB --> SE --> R
-    SD --> SI
-    SC --> SI
-    SI --> R
-    SI --> SR
-    UI --> SR
-    UI --> CMP
+    SUB --> SE
+    SER --> SI
+    SE -- submit --> R
+    SI -- "strobe, bit" --> R
     UI --> R
-    SR --> CMP
-    K --> CMP
-    CMP -- match --> R
-    R -- "load / shift" --> SR
-    FC --> SEED
-    SEED --> K
-    SEED --> R
-    FC --> AN
-    FC --> R
     R -- door_open --> RC
-    RC -- "en 9:0" --> R
+    RC -- "en 9:0, room" --> R
+    R <-- "load, shift / match" --> SR
+    K --> SR
+    FC --> SEED --> K
     RC -- room --> K
     RC -- room --> DISP
-    DISP --> AN
     R -- "door, wrong, lockout" --> AN
-    AN --> SEG["uo_out 7:0<br/>segments + dp"]
-    AN --> BUZ["uio 5<br/>buzzer"]
-    R --> BUSY["uio 3<br/>busy"]
-    R --> SO["uio 4<br/>serial out"]
-    R --> PULSE["uio 6, uio 7<br/>door / wrong pulses"]
+    FC --> AN
+    DISP --> AN
+    AN --> SEG["uo_out 7:0: segments + dp"]
+    AN --> BUZ["uio 5: buzzer"]
+    R --> RO["uio 3 busy, uio 4 serial out,<br/>uio 6 door, uio 7 wrong"]
 ```
+
+The serial bits also go straight into the shift register, and `ui_in` also goes into it and the comparator.
+Those wires are left out above to keep it readable; section 3 shows them.
 
 ## 2. Pins
 
