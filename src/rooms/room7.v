@@ -30,7 +30,7 @@ module room7 (
     output wire        lockout
 );
   localparam [2:0] ROT_T = 3'd3;    // rotate the top byte left by this much before adding
-  localparam [7:0] RC    = 8'h5B;   // round constant; the pass number is xored into its low bits
+  localparam [7:0] RC    = 8'hA9;   // round constant; the pass number is xored into its low bits
 
   localparam [1:0] ENTER = 2'd0, MIX = 2'd1, CHK = 2'd2, LOCK = 2'd3;
 
