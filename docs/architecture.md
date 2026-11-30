@@ -107,17 +107,10 @@ lines up with the clock edge it belongs to.
 
 ```mermaid
 flowchart TB
-    RST(["reset"]) --> ROW1
-    subgraph ROW1["rooms 0 to 4"]
-        direction LR
-        R0["room 0"] --> R1["room 1"] --> R2["room 2"] --> R3["room 3"] --> R4["room 4"]
-    end
-    subgraph ROW2["rooms 5 to 9"]
-        direction LR
-        R5["room 5"] --> R6["room 6"] --> R7["room 7"] --> R8["room 8"] --> R9["room 9"]
-    end
-    ROW1 -- "room 4 to room 5" --> ROW2
-    ROW2 -- "room 9 cleared" --> WON(["won: display F"])
+    RST(["reset"]) --> R0["room 0"]
+    R0 --> R1["room 1"] --> R2["room 2"] --> R3["room 3"] --> R4["room 4"]
+    R4 --> R5["room 5"] --> R6["room 6"] --> R7["room 7"] --> R8["room 8"] --> R9["room 9"]
+    R9 --> WON(["won: display F"])
 ```
 
 Each arrow is one `door_open` pulse from the room it leaves.
