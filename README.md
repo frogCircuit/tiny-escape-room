@@ -10,6 +10,7 @@ Clear room 9 and the chip sends out a flag.
 The source is public, and reading it is part of the game.
 
 - [How it works and how to play](docs/info.md)
+- [Architecture with diagrams](docs/architecture.md) (spoilers)
 - [Running the tests and solver scripts](docs/solvers.md) (spoilers)
 - [Basys 3 and Pico bench](docs/bench-pico.md)
 - Area reports: [M2](docs/m2-synthesis.md), [M3](docs/m3-synthesis.md), [M4](docs/m4-synthesis.md),
