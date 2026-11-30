@@ -27,7 +27,7 @@ module consts (
   localparam [7:0]  C1  = 8'h5C;     // room 4: P[i] = (seed_hi ^ C1) + i * 8'h11
   localparam [7:0]  CMD_DUMP   = 8'hA5;  // room 5: opens the debug port
   localparam [7:0]  CMD_UNLOCK = 8'h5A;  // room 5: second command
-  localparam [7:0]  K7  = 8'h77;     // room 7 TEMPORARY stub code (M6 replaces room 7)
+  localparam [15:0] T7  = 16'hDF6E;  // room 7: the mixer output a solver must hit (see rooms/room7.v)
 
   assign s1 = S1;
 
@@ -50,7 +50,7 @@ module consts (
       4'd2: expected = K2;
       4'd4: expected = {8'h00, p4};
       4'd5: expected = {8'h00, (r5_state == 2'd2) ? CMD_UNLOCK : CMD_DUMP};
-      4'd7: expected = {8'h00, K7};
+      4'd7: expected = T7;
       4'd8: expected = {8'h00, r8_crc};
       4'd9: expected = seed;
       default: expected = 16'h0000;

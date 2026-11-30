@@ -102,6 +102,7 @@ def main():
     ap.add_argument("--port")
     ap.add_argument("--first", type=int, default=0)
     ap.add_argument("--last", type=int, default=9)
+    ap.add_argument("--room7", help="room 7 input as hex; default: solved here with z3 (solver/room7.py)")
     ap.add_argument("--show", type=float, default=0,
                     help="watch and listen: after each room let the clock run free for this many seconds")
     ap.add_argument("--wait", type=int, default=0,
@@ -129,6 +130,15 @@ def main():
         print(out + err)
         pico.leave_raw()
         return 1 if err else 0
+    room7_x = None
+    if not (args.check or args.wiretest or args.gamecheck or args.probe) and args.first <= 7 <= args.last:
+        if args.room7:
+            room7_x = int(args.room7, 16)
+        else:
+            sys.path.insert(0, HERE)
+            import room7 as solver7
+            room7_x = solver7.solve()
+        print("room 7 input 0x%08X" % room7_x)
     if args.wiretest:
         job, label = "import pico_wiretest\nok = pico_wiretest.run()", "the wiring loopback test"
     elif args.probe:
@@ -136,7 +146,7 @@ def main():
     elif args.gamecheck:
         job, label = "import pico_bench\nok = pico_bench.gamecheck()", "the game wire check"
     else:
-        job = f"import pico_bench\nok = pico_bench.run({args.first}, {args.last}, jitter={args.jitter}, wait={args.wait}, show={args.show})"
+        job = f"import pico_bench\nok = pico_bench.run({args.first}, {args.last}, jitter={args.jitter}, wait={args.wait}, show={args.show}, room7={room7_x})"
         label = f"rooms {args.first} to {args.last}"
     print(f"running {label} on the Pico\n")
     out, err = pico.exec(drop + job, timeout=600, echo=True)

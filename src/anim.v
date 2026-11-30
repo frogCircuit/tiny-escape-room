@@ -20,8 +20,9 @@ module anim #(
     input  wire        submit,       // a new try clears the decimal point
     input  wire        door,         // pulse: a door opened
     input  wire        wrong,        // pulse: wrong code
+    input  wire        lockout,      // room 7 lockout: only segment g, and a drone
     input  wire [6:0]  idle_seg,     // the room digit, segments g..a (active high)
-    output reg  [7:0]  seg_out,      // {dp, g..a}
+    output wire [7:0]  seg_out,      // {dp, g..a}
     output wire        buzzer
 );
   localparam [1:0] IDLE = 2'd0, DOOR = 2'd1, WRONG = 2'd2;
@@ -64,13 +65,15 @@ module anim #(
     end
   end
 
+  reg [7:0] seg_anim;
   always @* begin
     case (mode)
-      DOOR:    seg_out = {1'b0, 7'd1 << step};              // one segment, a..f
-      WRONG:   seg_out = step[1] ? 8'h00 : 8'hFF;           // blink twice (dp too)
-      default: seg_out = {dp_flag, idle_seg};
+      DOOR:    seg_anim = {1'b0, 7'd1 << step};             // one segment, a..f
+      WRONG:   seg_anim = step[1] ? 8'h00 : 8'hFF;          // blink twice (dp too)
+      default: seg_anim = {dp_flag, idle_seg};
     endcase
   end
+  assign seg_out = lockout ? 8'h40 : seg_anim;               // lockout: only segment g
 
   // Tones from free counter bits, chosen relative to the step tick so the sound keeps
   // its shape if TICK_BITS changes. At TICK_BITS = 16 and a 1 MHz clock the chime is
@@ -84,6 +87,8 @@ module anim #(
   wire chime = (step[2:1] == 2'd0) ? note1 :
                (step[2:1] == 2'd1) ? note2 : note3;
 
-  assign buzzer = ~quiet & ((mode == DOOR)  ? chime :
+  wire drone = free_cnt[TICK_BITS-7];     // the lockout drone: a steady tone, 0.98 kHz at 1 MHz
+  assign buzzer = lockout ? drone :
+                  ~quiet & ((mode == DOOR)  ? chime :
                             (mode == WRONG) ? (buzz & (step[2:1] == 2'b00)) : 1'b0);
 endmodule

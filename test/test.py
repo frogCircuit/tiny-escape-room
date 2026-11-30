@@ -907,6 +907,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "solver"))
 import room6  # noqa: E402  (solver/room6.py: the same helper a player runs)
+import room7 as room7solver  # noqa: E402  (solver/room7.py: z3 on the constants read from the source)
 import room8  # noqa: E402  (solver/room8.py)
 
 
@@ -936,8 +937,44 @@ async def solve_room6(dut):
     await send_answer(dut, room6.answer_bits(s0, 32))
 
 
+# ---- room 7 (Server closet): a reference model written apart from the RTL and from solver/room7.py
+
+X0 = 0x3A91C5E7          # the input T7 was made from (src/consts.v holds only the output T7)
+T7 = 0xDF6E
+
+
+def rotl16(x, k):
+    return ((x << k) | (x >> (16 - k))) & 0xFFFF
+
+
+def mix7(x):
+    """Four add-rotate-xor rounds on (A, B) = (x[31:16], x[15:0]), then A ^ B."""
+    a, b = x >> 16, x & 0xFFFF
+    for n in range(4):
+        a = (a + rotl16(b, 5)) & 0xFFFF
+        b = b ^ rotl16(a, 11) ^ (0x9E37 ^ n)
+    return a ^ b
+
+
+_SOLVED = []
+
+
+def solved_input():
+    """What a player gets from solver/room7.py (solved once per run)."""
+    if not _SOLVED:
+        _SOLVED.append(room7solver.solve())
+    return _SOLVED[0]
+
+
+async def enter_word(dut, x):
+    """Four submits (first byte first), then wait for the four rounds, the compare and the pulses."""
+    for b in room7solver.to_bytes(x):
+        await press(dut, b)
+    await ClockCycles(dut.clk, 12)
+
+
 async def solve_room7(dut):
-    await press(dut, 0x77)                   # temporary stub until M6
+    await enter_word(dut, solved_input())
 
 
 async def enter_message(dut, m):
@@ -1021,17 +1058,136 @@ async def test_room6_lfsr_only_moves_in_room6(dut):
     assert int(dut.user_project.u_room6.lfsr.value) == before, "LFSR moved after room 6"
 
 
-# ------------------------------------------------------------------ room 7 stub
+# ------------------------------------------------------------------ room 7
+
+def lockout_on(dut):
+    return int(dut.user_project.r7_lock.value)
+
+
+class LockRuns:
+    """Lengths, in cycles, of the stretches in which the room 7 lockout is on."""
+
+    def __init__(self, dut):
+        self.runs = []
+        self._dut = dut
+        self._task = cocotb.start_soon(self._run())
+
+    async def _run(self):
+        cur = 0
+        while True:
+            await RisingEdge(self._dut.clk)
+            if lockout_on(self._dut):
+                cur += 1
+            elif cur:
+                self.runs.append(cur)
+                cur = 0
+
 
 @cocotb.test(skip=not RTL)
-async def test_room7_stub(dut):
+async def test_room7_reference_mixer_matches_the_rtl(dut):
+    """The register holds the mixer result after four rounds: A ^ B must equal the reference."""
+    import random as rnd
+    rng = rnd.Random(7)
+    assert mix7(X0) == T7, "T7 must be the mixer output of the recorded input"
+    for x in [0x00000000, 0xFFFFFFFF, X0] + [rng.getrandbits(32) for _ in range(20)]:
+        await init(dut)
+        await to_room(dut, 7)
+        await enter_word(dut, x)
+        q = peek(dut, "shift_q")
+        got = ((q >> 16) ^ q) & 0xFFFF
+        assert got == mix7(x), f"input {x:#010x}: RTL {got:#06x}, reference {mix7(x):#06x}"
+
+
+@cocotb.test(skip=not RTL)
+async def test_room7_solver_input_and_recorded_input_open_the_door(dut):
+    x = solved_input()
+    assert mix7(x) == T7, f"solver gave {x:#010x}"
+    for word in (x, X0):
+        await init(dut)
+        doors = Pulses(dut, DOOR_BIT)
+        wrongs = Pulses(dut, WRONG_BIT)
+        await to_room(dut, 7)
+        d = doors.n
+        await enter_word(dut, word)
+        assert cur_room(dut) == 8 and doors.n == d + 1 and wrongs.n == 0, f"{word:#010x}"
+
+
+@cocotb.test(skip=not RTL)
+async def test_room7_partial_input_waits(dut):
+    """Three bytes are not enough: nothing happens until the fourth."""
     await init(dut)
     wrongs = Pulses(dut, WRONG_BIT)
     await to_room(dut, 7)
-    await press(dut, 0x00)
-    assert cur_room(dut) == 7 and wrongs.n == 1
-    await solve_room7(dut)
+    for b in room7solver.to_bytes(solved_input())[:3]:
+        await press(dut, b)
+    await ClockCycles(dut.clk, 50)
+    assert cur_room(dut) == 7 and wrongs.n == 0 and not lockout_on(dut)
+    await press(dut, room7solver.to_bytes(solved_input())[3])
+    await ClockCycles(dut.clk, 12)
     assert cur_room(dut) == 8
+
+
+@cocotb.test(skip=not RTL)
+async def test_room7_submits_during_mixing_are_ignored(dut):
+    """A stray submit while the four rounds run must not overwrite the register."""
+    await init(dut)
+    doors = Pulses(dut, DOOR_BIT)
+    wrongs = Pulses(dut, WRONG_BIT)
+    await to_room(dut, 7)
+    d = doors.n
+    bs = room7solver.to_bytes(solved_input())
+    for b in bs[:3]:
+        await press(dut, b)
+    await press(dut, bs[3], hold=2, gap=1)       # the fourth byte; the rounds start about 3 cycles later
+    await press(dut, 0xAA, hold=2, gap=0)        # a second submit rising while they run
+    await ClockCycles(dut.clk, 30)
+    assert cur_room(dut) == 8 and doors.n == d + 1 and wrongs.n == 0
+
+
+@cocotb.test(skip=not RTL)
+async def test_room7_lockout_blocks_input_for_65536_cycles(dut):
+    await init(dut)
+    wrongs = Pulses(dut, WRONG_BIT)
+    doors = Pulses(dut, DOOR_BIT)
+    locks = LockRuns(dut)
+    await to_room(dut, 7)
+    d, w = doors.n, wrongs.n
+    bad = solved_input() ^ 0x1
+    assert mix7(bad) != T7
+    await enter_word(dut, bad)
+    assert wrongs.n == w + 1 and lockout_on(dut) == 1
+    # only segment g is lit, and the buzzer drones
+    assert int(dut.uo_out.value) == 0x40, f"display {int(dut.uo_out.value):#04x} during the lockout"
+    edges, prev = 0, (int(dut.uio_out.value) >> 5) & 1
+    for _ in range(2000):
+        await RisingEdge(dut.clk)
+        v = (int(dut.uio_out.value) >> 5) & 1
+        edges += v != prev
+        prev = v
+    assert edges > 100, f"buzzer drone: only {edges} edges in 2000 cycles"
+    # the right answer is ignored while locked out, and does not leave a half-entered word behind
+    await enter_word(dut, solved_input())
+    assert cur_room(dut) == 7 and doors.n == d and lockout_on(dut) == 1
+    while lockout_on(dut):
+        await RisingEdge(dut.clk)
+    await ClockCycles(dut.clk, 4)
+    assert locks.runs == [65536], f"lockout lengths {locks.runs}"
+    assert int(dut.uo_out.value) != 0x40
+    await enter_word(dut, solved_input())                  # and it listens again
+    assert cur_room(dut) == 8 and doors.n == d + 1 and wrongs.n == w + 1
+
+
+@cocotb.test(skip=not RTL)
+async def test_room7_reset_clears_the_lockout(dut):
+    await init(dut)
+    await to_room(dut, 7)
+    await enter_word(dut, solved_input() ^ 0x1)
+    assert lockout_on(dut) == 1
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 3)
+    dut.rst_n.value = 1
+    await ClockCycles(dut.clk, 3)
+    assert lockout_on(dut) == 0 and cur_room(dut) == 0
 
 
 # ------------------------------------------------------------------ room 8

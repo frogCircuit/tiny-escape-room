@@ -96,6 +96,7 @@ class Bench:
         self.runs = []          # lengths of the busy runs seen, in design clock cycles
         self._run = 0
         self.leak = {}          # seed bytes learned on the way: 'hi' from room 4, 'lo' from room 6
+        self.room7_input = None  # 32-bit input for room 7, solved on the Mac
         self.door_seen = False  # door pulse seen at some cycle since clear_flags()
         self.wrong_seen = False
         self.watch_buzzer = False   # count buzzer edges too (one more pin read per cycle)
@@ -274,7 +275,13 @@ def room6(b):
 
 
 def room7(b):
-    b.press(0x77)                      # stub until M6
+    """Four bytes, first byte first, from solver/room7.py (z3 runs on the Mac, not on the Pico)."""
+    x = b.room7_input
+    if x is None:
+        raise RuntimeError("room 7 needs an input from solver/room7.py: use pico_run.py, or pass room7=")
+    for shift in (24, 16, 8, 0):
+        b.press((x >> shift) & 0xFF)
+    b.cycles(12)                       # four rounds, the compare, then the pulses
 
 
 def enter_message(b, m):
@@ -320,13 +327,14 @@ def room9(b):
 ROOMS = (room0, room1, room2, room3, room4, room5, room6, room7, room8_, room9)
 
 
-def run(first=0, last=9, pins=None, jitter=0, wait=0, show=0):
+def run(first=0, last=9, pins=None, jitter=0, wait=0, show=0, room7=None):
     """Play rooms first..last. jitter > 0 waits a random 0..jitter clock cycles before the room 0
     press, like a human's timing, so every run gets a different seed. wait waits exactly that many
     cycles instead (to aim at a chosen seed: the seed is the free counter at the room 0 press).
     show > 0 is the watch-and-listen mode: after the reset, a deliberate wrong code, and every
     room, the clock runs free for `show` seconds so the animations and chimes play at real speed."""
     b = Bench(pins if pins is not None else TTPins())
+    b.room7_input = room7
     if first == 0:
         b.reset()
         if wait:

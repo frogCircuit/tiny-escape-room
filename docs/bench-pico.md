@@ -80,7 +80,9 @@ Notes:
        python3 solver/pico_run.py                      # rooms 0 to 9, each confirmed by its door pulse
 
 busy and serial out are proven by the loopback test and then used by the full run (rooms 4 to 8).
-Room 7 is a stub (it accepts 0x77) until M6. The run waits a random 0 to 20000 clock cycles before
+Room 7 is solved on the Mac: `pico_run.py` runs `solver/room7.py` (z3 on the constants read from
+the Verilog), prints the 32-bit input, and passes it to the Pico, which enters it as four bytes
+(`--room7 HEX` overrides). The run waits a random 0 to 20000 clock cycles before
 room 0 (`--jitter N`, `--jitter 0` for none), so each run gets a different seed; `--wait N` waits
 exactly N cycles to aim at a seed (on this bench the seed with no wait is 10, so `--wait 65525` gives
 0xFFFF and `--wait 65526` gives 0x0000). Room 9 needs the seed bytes from rooms 4 and 6, so a run
