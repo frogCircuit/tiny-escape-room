@@ -69,20 +69,20 @@ module tt_um_tiny_escape_room #(
       .r5_state(r5_state), .r8_crc(r8_crc), .expected(expected), .s1(s1)
   );
 
-  wire        match, r4_load, r8_load, r8_shift, r9_load, r7_load, r7_mix, r7_lock;
-  wire [31:0] r7_mix_q;
+  wire        match, r4_load, r8_load, r8_shift, r9_load, r7_load, r7_use_mix, r7_lock;
+  wire [7:0]  r7_byte;
+  wire        wrap = &free_cnt;       // one pulse per 65,536 clocks (room 7's lockout clock)
   wire [7:0]  r4_byte;
   wire [31:0] shift_q;
   // what the comparator looks at depends on the room
-  wire [15:0] cmp_a = (en[2] | en[9]) ? shift_q[15:0] :
-                      en[7] ? (shift_q[31:16] ^ shift_q[15:0]) :
+  wire [15:0] cmp_a = (en[2] | en[7] | en[9]) ? shift_q[15:0] :
                       en[4] ? {8'h00, r4_byte} :
                       (en[5] | en[8]) ? {8'h00, shift_q[7:0]} : {8'h00, ui_in};
   shared_regs u_shared (
       .clk(clk), .rst_n(rst_n),
       .shift_en((serial_strobe & (en[2] | en[5])) | r8_shift), .shift_in(serial_bit & ~r8_shift),
-      .load_byte(r4_load | r8_load | r9_load | r7_load), .byte_in(ui_in),
-      .mix_en(r7_mix), .mix_q(r7_mix_q), .shift_q(shift_q),
+      .load_byte(r4_load | r8_load | r9_load | r7_load), .byte_in(r7_use_mix ? r7_byte : ui_in),
+      .shift_q(shift_q),
       .cmp_a(cmp_a), .cmp_b(expected), .match(match)
   );
 
@@ -114,9 +114,9 @@ module tt_um_tiny_escape_room #(
       .door_open(door6), .wrong(wrong6), .ser_out(r6_ser_out)
   );
   room7 u_room7 (
-      .clk(clk), .rst_n(rst_n), .submit(submit), .en(en[7]), .match(match), .shift_q(shift_q),
-      .load_byte(r7_load), .mix_en(r7_mix), .mix_q(r7_mix_q), .door_open(door7), .wrong(wrong7),
-      .lockout(r7_lock)
+      .clk(clk), .rst_n(rst_n), .submit(submit), .en(en[7]), .match(match), .top24(shift_q[31:8]),
+      .wrap(wrap), .load_byte(r7_load), .use_mix(r7_use_mix), .mix_byte(r7_byte),
+      .door_open(door7), .wrong(wrong7), .lockout(r7_lock)
   );
   room8 u_room8 (
       .clk(clk), .rst_n(rst_n), .submit(submit), .en(en[8]), .strobe(serial_strobe),

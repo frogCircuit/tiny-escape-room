@@ -940,20 +940,20 @@ async def solve_room6(dut):
 # ---- room 7 (Server closet): a reference model written apart from the RTL and from solver/room7.py
 
 X0 = 0x3A91C5E7          # the input T7 was made from (src/consts.v holds only the output T7)
-T7 = 0xDF6E
+T7 = 0xF4BB
 
 
-def rotl16(x, k):
-    return ((x << k) | (x >> (16 - k))) & 0xFFFF
+def rotl8(x, k):
+    return ((x << k) | (x >> (8 - k))) & 0xFF
 
 
 def mix7(x):
-    """Four add-rotate-xor rounds on (A, B) = (x[31:16], x[15:0]), then A ^ B."""
-    a, b = x >> 16, x & 0xFFFF
-    for n in range(4):
-        a = (a + rotl16(b, 5)) & 0xFFFF
-        b = b ^ rotl16(a, 11) ^ (0x9E37 ^ n)
-    return a ^ b
+    """Sixteen steps x[k+4] = (rotl8(x[k], 3) + x[k+1]) ^ 0xC5 ^ (k // 4) over the four input bytes,
+    then (x16 ^ x18, x17 ^ x19) as a 16-bit value."""
+    w = [(x >> 24) & 255, (x >> 16) & 255, (x >> 8) & 255, x & 255]
+    for k in range(16):
+        w.append(((rotl8(w[k], 3) + w[k + 1]) & 255) ^ 0xC5 ^ (k // 4))
+    return (((w[16] ^ w[18]) << 8) | (w[17] ^ w[19]))
 
 
 _SOLVED = []
@@ -967,10 +967,10 @@ def solved_input():
 
 
 async def enter_word(dut, x):
-    """Four submits (first byte first), then wait for the four rounds, the compare and the pulses."""
+    """Four submits (first byte first), then wait for the 16 mixing steps, the compare and the pulses."""
     for b in room7solver.to_bytes(x):
         await press(dut, b)
-    await ClockCycles(dut.clk, 12)
+    await ClockCycles(dut.clk, 30)
 
 
 async def solve_room7(dut):
@@ -1085,7 +1085,7 @@ class LockRuns:
 
 @cocotb.test(skip=not RTL)
 async def test_room7_reference_mixer_matches_the_rtl(dut):
-    """The register holds the mixer result after four rounds: A ^ B must equal the reference."""
+    """The register holds the mixer result after 16 steps: the folded value must equal the reference."""
     import random as rnd
     rng = rnd.Random(7)
     assert mix7(X0) == T7, "T7 must be the mixer output of the recorded input"
@@ -1094,16 +1094,16 @@ async def test_room7_reference_mixer_matches_the_rtl(dut):
         await to_room(dut, 7)
         await enter_word(dut, x)
         q = peek(dut, "shift_q")
-        got = ((q >> 16) ^ q) & 0xFFFF
+        got = q & 0xFFFF                        # the fold lands in the low 16 bits
         assert got == mix7(x), f"input {x:#010x}: RTL {got:#06x}, reference {mix7(x):#06x}"
 
 
 @cocotb.test(skip=not RTL)
 async def test_room7_both_solvers_find_valid_inputs(dut):
     """Inversion needs no tools and runs everywhere; z3 is checked too when it is installed."""
-    for a_final in (0, 1, 0xFFFF, 0x1234):
-        x = room7solver.solve_by_inversion(a_final)
-        assert mix7(x) == T7, f"inversion from A={a_final:#06x} gave {x:#010x}"
+    for x16, x17 in ((0, 0), (1, 0), (0xFF, 0xFF), (0x12, 0x34)):
+        x = room7solver.solve_by_inversion(x16, x17)
+        assert mix7(x) == T7, f"inversion from ({x16:#04x}, {x17:#04x}) gave {x:#010x}"
     try:
         x = room7solver.solve_with_z3()
     except FileNotFoundError:
@@ -1137,13 +1137,13 @@ async def test_room7_partial_input_waits(dut):
     await ClockCycles(dut.clk, 50)
     assert cur_room(dut) == 7 and wrongs.n == 0 and not lockout_on(dut)
     await press(dut, room7solver.to_bytes(solved_input())[3])
-    await ClockCycles(dut.clk, 12)
+    await ClockCycles(dut.clk, 30)
     assert cur_room(dut) == 8
 
 
 @cocotb.test(skip=not RTL)
 async def test_room7_submits_during_mixing_are_ignored(dut):
-    """A stray submit while the four rounds run must not overwrite the register."""
+    """A stray submit while the 16 mixing steps run must not overwrite the register."""
     await init(dut)
     doors = Pulses(dut, DOOR_BIT)
     wrongs = Pulses(dut, WRONG_BIT)
@@ -1159,7 +1159,7 @@ async def test_room7_submits_during_mixing_are_ignored(dut):
 
 
 @cocotb.test(skip=not RTL)
-async def test_room7_lockout_blocks_input_for_65536_cycles(dut):
+async def test_room7_lockout_blocks_input_for_two_counter_wraps(dut):
     await init(dut)
     wrongs = Pulses(dut, WRONG_BIT)
     doors = Pulses(dut, DOOR_BIT)
@@ -1185,7 +1185,7 @@ async def test_room7_lockout_blocks_input_for_65536_cycles(dut):
     while lockout_on(dut):
         await RisingEdge(dut.clk)
     await ClockCycles(dut.clk, 4)
-    assert locks.runs == [65536], f"lockout lengths {locks.runs}"
+    assert len(locks.runs) == 1 and 65537 <= locks.runs[0] <= 131072, f"lockout lengths {locks.runs}"
     assert int(dut.uo_out.value) != 0x40
     await enter_word(dut, solved_input())                  # and it listens again
     assert cur_room(dut) == 8 and doors.n == d + 1 and wrongs.n == w + 1
