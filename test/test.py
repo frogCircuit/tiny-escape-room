@@ -1099,6 +1099,20 @@ async def test_room7_reference_mixer_matches_the_rtl(dut):
 
 
 @cocotb.test(skip=not RTL)
+async def test_room7_both_solvers_find_valid_inputs(dut):
+    """Inversion needs no tools and runs everywhere; z3 is checked too when it is installed."""
+    for a_final in (0, 1, 0xFFFF, 0x1234):
+        x = room7solver.solve_by_inversion(a_final)
+        assert mix7(x) == T7, f"inversion from A={a_final:#06x} gave {x:#010x}"
+    try:
+        x = room7solver.solve_with_z3()
+    except FileNotFoundError:
+        dut._log.info("z3 is not installed here: only the inversion solver was checked")
+        return
+    assert mix7(x) == T7, f"z3 gave {x:#010x}"
+
+
+@cocotb.test(skip=not RTL)
 async def test_room7_solver_input_and_recorded_input_open_the_door(dut):
     x = solved_input()
     assert mix7(x) == T7, f"solver gave {x:#010x}"

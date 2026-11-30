@@ -8,6 +8,9 @@ many inputs work; a bit-vector solver finds one in a moment.
 
 This script reads ROT_B, ROT_A, RC and T7 straight out of the Verilog source, writes the four
 rounds as an SMT-LIB problem and asks z3 (the binary in oss-cad-suite; no Python package needed).
+If z3 is not installed (a plain CI runner) it falls back to inverting the rounds by hand:
+add, rotate and xor all undo exactly, so pick any value for the final A, set B = T7 ^ A, and
+run the four rounds backwards. See solve_by_inversion().
 
 Usage:
     python3 solver/room7.py            # prints an input as 4 bytes, first byte first
@@ -65,8 +68,32 @@ def smt_problem():
     return "\n".join(lines) + "\n"
 
 
+def solve_by_inversion(a_final=0):
+    """An input x with mix(x) == T7, without any solver: run the rounds backwards from
+    (A, B) = (a_final, T7 ^ a_final). Any a_final works, which is why there are 2**16 answers."""
+    rot_b, rot_a, rc, t7 = constants()
+    mask = 0xFFFF
+
+    def rotl(v, k):
+        return ((v << k) | (v >> (16 - k))) & mask
+
+    a, b = a_final & mask, (t7 ^ a_final) & mask
+    for n in (3, 2, 1, 0):
+        b = b ^ rotl(a, rot_a) ^ (rc ^ n)
+        a = (a - rotl(b, rot_b)) & mask
+    return (a << 16) | b
+
+
 def solve():
-    """An input x (32-bit int) with mix(x) == T7."""
+    """An input x (32-bit int) with mix(x) == T7: z3 if it is installed, else by inversion."""
+    try:
+        return solve_with_z3()
+    except FileNotFoundError:
+        return solve_by_inversion()
+
+
+def solve_with_z3():
+    """The same, asking the z3 binary (raises FileNotFoundError if there is none)."""
     out = subprocess.run([find_z3(), "-smt2", "-in"], input=smt_problem(), capture_output=True,
                          text=True, timeout=120).stdout
     if not out.startswith("sat"):
