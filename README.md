@@ -1,42 +1,28 @@
 ![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
 
-# Tiny Tapeout Verilog Project Template
+# Tiny Escape Room
 
-- [Read the documentation for project](docs/info.md)
+A ten-room escape room in one Tiny Tapeout tile. The seven-segment display shows the room you are in. Each room
+is a small hardware puzzle: a comparator, a state machine with a shortcut, a check-then-use race, a timing side
+channel, a hidden debug command, an LFSR, a many-to-one mixer, a CRC forgery and a seed you have to rebuild.
+Clear room 9 and the chip sends out a flag.
+
+The source is public, and reading it is part of the game.
+
+- [How it works and how to play](docs/info.md)
+- [Running the tests and solver scripts](docs/solvers.md) (spoilers)
+- [Basys 3 and Pico bench](docs/bench-pico.md)
+- Area reports: [M2](docs/m2-synthesis.md), [M3](docs/m3-synthesis.md), [M4](docs/m4-synthesis.md),
+  [M5](docs/m5-synthesis.md), [M6](docs/m6-synthesis.md)
+
+## Layout
+
+- `src/`: the design. `project.v` is the `tt_um_tiny_escape_room` top, and `src/rooms/` has one module per room.
+- `test/`: cocotb testbench with a solver and negative tests for every room, plus full runs.
+- `solver/`: host and Pico solver scripts.
+- `fpga/basys3/`: Basys 3 wrapper for playtesting (not part of the submission).
 
 ## What is Tiny Tapeout?
 
-Tiny Tapeout is an educational project that aims to make it easier and cheaper than ever to get your digital and analog designs manufactured on a real chip.
-
-To learn more and get started, visit https://tinytapeout.com.
-
-## Set up your Verilog project
-
-1. Add your Verilog files to the `src` folder.
-2. Edit the [info.yaml](info.yaml) and update information about your project, paying special attention to the `source_files` and `top_module` properties. If you are upgrading an existing Tiny Tapeout project, check out our [online info.yaml migration tool](https://tinytapeout.github.io/tt-yaml-upgrade-tool/).
-3. Edit [docs/info.md](docs/info.md) and add a description of your project.
-4. Adapt the testbench to your design. See [test/README.md](test/README.md) for more information.
-
-The GitHub action will automatically build the ASIC files using [LibreLane](https://www.zerotoasiccourse.com/terminology/librelane/).
-
-## Enable GitHub actions to build the results page
-
-- [Enabling GitHub Pages](https://tinytapeout.com/faq/#my-github-action-is-failing-on-the-pages-part)
-
-## Resources
-
-- [FAQ](https://tinytapeout.com/faq/)
-- [Digital design lessons](https://tinytapeout.com/digital_design/)
-- [Learn how semiconductors work](https://tinytapeout.com/siliwiz/)
-- [Join the community](https://tinytapeout.com/discord)
-- [Build your design locally](https://www.tinytapeout.com/guides/local-hardening/)
-
-## What next?
-
-- [Submit your design to the next shuttle](https://app.tinytapeout.com/).
-- Edit [this README](README.md) and explain your design, how it works, and how to test it.
-- Share your project on your social network of choice:
-  - LinkedIn [#tinytapeout](https://www.linkedin.com/search/results/content/?keywords=%23tinytapeout) [@TinyTapeout](https://www.linkedin.com/company/100708654/)
-  - Mastodon [#tinytapeout](https://chaos.social/tags/tinytapeout) [@matthewvenn](https://chaos.social/@matthewvenn)
-  - X (formerly Twitter) [#tinytapeout](https://twitter.com/hashtag/tinytapeout) [@tinytapeout](https://twitter.com/tinytapeout)
-  - Bluesky [@tinytapeout.com](https://bsky.app/profile/tinytapeout.com)
+Tiny Tapeout is an educational project that makes it easier and cheaper to get digital and analog designs made
+on a real chip. See https://tinytapeout.com.
