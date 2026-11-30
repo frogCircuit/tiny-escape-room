@@ -44,6 +44,15 @@ def period():
             return n
 
 
+def _bitlen(x):
+    """int.bit_length(), which MicroPython does not have."""
+    n = 0
+    while x:
+        x >>= 1
+        n += 1
+    return n
+
+
 def recover_state(bits):
     """Solve the starting state from keystream bits with GF(2) elimination.
 
@@ -71,7 +80,7 @@ def recover_state(bits):
             if val:
                 raise ValueError("keystream is inconsistent with this LFSR")
             continue
-        col = mask.bit_length() - 1
+        col = _bitlen(mask) - 1
         for c2, (pm, pv) in list(pivots.items()):
             if (pm >> col) & 1:
                 pivots[c2] = (pm ^ mask, pv ^ val)

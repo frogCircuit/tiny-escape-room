@@ -51,3 +51,24 @@ set_property -dict { PACKAGE_PIN P3 IOSTANDARD LVCMOS33 } [get_ports {led[12]}]
 set_property -dict { PACKAGE_PIN N3 IOSTANDARD LVCMOS33 } [get_ports {led[13]}]
 set_property -dict { PACKAGE_PIN P1 IOSTANDARD LVCMOS33 } [get_ports {led[14]}]
 set_property -dict { PACKAGE_PIN L1 IOSTANDARD LVCMOS33 } [get_ports {led[15]}]
+# TT mode (SW7): a microcontroller drives the design with the Tiny Tapeout demo board pins.
+# Pins from Digilent's Basys-3-Master.xdc. Inputs are pulled down (rst_n up), and gated by SW7.
+set_property -dict { PACKAGE_PIN W13 IOSTANDARD LVCMOS33 } [get_ports {bench_sw}]
+set_property -dict { PACKAGE_PIN K17 IOSTANDARD LVCMOS33 PULLDOWN true } [get_ports {ext_ui[0]}]  ;# JC1 ui_in[0]
+set_property -dict { PACKAGE_PIN M18 IOSTANDARD LVCMOS33 PULLDOWN true } [get_ports {ext_ui[1]}]  ;# JC2 ui_in[1]
+set_property -dict { PACKAGE_PIN N17 IOSTANDARD LVCMOS33 PULLDOWN true } [get_ports {ext_ui[2]}]  ;# JC3 ui_in[2]
+set_property -dict { PACKAGE_PIN P18 IOSTANDARD LVCMOS33 PULLDOWN true } [get_ports {ext_ui[3]}]  ;# JC4 ui_in[3]
+set_property -dict { PACKAGE_PIN L17 IOSTANDARD LVCMOS33 PULLDOWN true } [get_ports {ext_ui[4]}]  ;# JC7 ui_in[4]
+set_property -dict { PACKAGE_PIN M19 IOSTANDARD LVCMOS33 PULLDOWN true } [get_ports {ext_ui[5]}]  ;# JC8 ui_in[5]
+set_property -dict { PACKAGE_PIN P17 IOSTANDARD LVCMOS33 PULLDOWN true } [get_ports {ext_ui[6]}]  ;# JC9 ui_in[6]
+set_property -dict { PACKAGE_PIN R18 IOSTANDARD LVCMOS33 PULLDOWN true } [get_ports {ext_ui[7]}]  ;# JC10 ui_in[7]
+set_property -dict { PACKAGE_PIN A14 IOSTANDARD LVCMOS33 PULLDOWN true } [get_ports {ext_uio[0]}]  ;# JB1 uio[0] submit
+set_property -dict { PACKAGE_PIN A16 IOSTANDARD LVCMOS33 PULLDOWN true } [get_ports {ext_uio[1]}]  ;# JB2 uio[1] serial data
+set_property -dict { PACKAGE_PIN B15 IOSTANDARD LVCMOS33 PULLDOWN true } [get_ports {ext_uio[2]}]  ;# JB3 uio[2] serial clock
+set_property -dict { PACKAGE_PIN C16 IOSTANDARD LVCMOS33 PULLDOWN true } [get_ports {ext_clk}]  ;# JB10 clk
+set_property -dict { PACKAGE_PIN N1 IOSTANDARD LVCMOS33 PULLUP true } [get_ports {ext_rst_n}]  ;# XA4_N rst_n (active low)
+set_property -dict { PACKAGE_PIN B16 IOSTANDARD LVCMOS33 } [get_ports {ext_uio_o[0]}]  ;# JB4 uio[3] busy
+set_property -dict { PACKAGE_PIN A15 IOSTANDARD LVCMOS33 } [get_ports {ext_uio_o[1]}]  ;# JB7 uio[4] serial out
+set_property -dict { PACKAGE_PIN A17 IOSTANDARD LVCMOS33 } [get_ports {ext_uio_o[2]}]  ;# JB8 uio[6] door
+set_property -dict { PACKAGE_PIN C15 IOSTANDARD LVCMOS33 } [get_ports {ext_uio_o[3]}]  ;# JB9 uio[7] wrong
+set_property -dict { PACKAGE_PIN J3 IOSTANDARD LVCMOS33 } [get_ports {ext_uio_o[4]}]  ;# XA1_P uio[5] buzzer

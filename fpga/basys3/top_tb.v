@@ -15,12 +15,17 @@ module top_tb;
   reg [2:0] mode_sw = 0;
   reg btnC = 0, btnD = 0, btnR = 0, btnU = 0;
   reg key_sw = 0;
+  reg bench_sw = 0;
+  reg [7:0] ext_ui = 0; reg [2:0] ext_uio = 0; reg ext_clk = 0; reg ext_rst_n = 1;
+  wire [4:0] ext_uio_o;
+  reg dseen = 0, wseen = 0;
+  always @(ext_uio_o) begin if (ext_uio_o[2]) dseen = 1; if (ext_uio_o[3]) wseen = 1; end
   reg [1:0] key_idx = 0;
   wire [6:0] seg; wire dp; wire [3:0] an; wire [15:0] led; wire [7:3] ja_out;
 
   top #(.CLK_HALF(2), .SLOW_HALF(8), .DEBOUNCE_CYCLES(40), .STRETCH_CYCLES(800),
         .SCAN_BIT(3), .TICK_BITS(9)) dut (
-      .clk(clk), .sw(sw), .mode_sw(mode_sw), .key_sw(key_sw), .key_idx(key_idx), .btnC(btnC), .btnD(btnD), .btnR(btnR),
+      .clk(clk), .sw(sw), .mode_sw(mode_sw), .key_sw(key_sw), .bench_sw(bench_sw), .ext_ui(ext_ui), .ext_uio(ext_uio), .ext_clk(ext_clk), .ext_rst_n(ext_rst_n), .ext_uio_o(ext_uio_o), .key_idx(key_idx), .btnC(btnC), .btnD(btnD), .btnR(btnR),
       .btnU(btnU), .ja_out(ja_out), .seg(seg), .dp(dp), .an(an), .led(led));
 
   // active-low segment patterns for digits 0..3 (~{g,f,e,d,c,b,a})
@@ -29,11 +34,13 @@ module top_tb;
       0: digit_seg = ~7'b0111111;
       1: digit_seg = ~7'b0000110;
       2: digit_seg = ~7'b1011011;
+      4: digit_seg = ~7'b1100110;
       default: digit_seg = ~7'b1001111;
     endcase
   endfunction
 
   integer errors = 0;
+  integer j;
 
   // the display is multiplexed: wait for the room digit's turn, then check it
   task expect_digit(input integer d, input dp_lit);
@@ -77,6 +84,18 @@ module top_tb;
     begin for (i = 15; i >= 0; i = i - 1) serial_bit(v[i]); mode_sw[0] = 0; end
   endtask
 
+  // ---- TT mode: a microcontroller steps the design clock and drives the demo board pins ----
+  task pcycle;                           // one full design clock: rise, fall
+    begin ext_clk = 1; #100; ext_clk = 0; #100; end
+  endtask
+  task pcycles(input integer n);
+    integer k;
+    begin for (k = 0; k < n; k = k + 1) pcycle; end
+  endtask
+  task ppress(input [7:0] code);         // same shape as the cocotb press(): 4 cycles held, 4 idle
+    begin ext_ui = code; ext_uio[0] = 1; pcycles(4); ext_uio[0] = 0; pcycles(4); end
+  endtask
+
   // the answer key must equal the password the design derives from its own seed
   task check_key;
     integer i; reg [7:0] want;
@@ -109,6 +128,42 @@ module top_tb;
     press(8'h00);  #250000;  expect_digit(3, 1);
     btnD = 1; #1000; btnD = 0; #250000;    // reset button
     expect_digit(0, 0);
+    // TT mode off (SW7 down): activity on every external pin must be ignored
+    ext_ui = 8'hFF; ext_uio = 3'b111; ext_rst_n = 0; #1000; pcycles(4); #3000;
+    ext_ui = 8'h3C; ext_uio[0] = 1; #800; ext_uio[0] = 0; #250000;
+    ext_ui = 0; ext_uio = 0; ext_rst_n = 1;
+    expect_digit(0, 0);
+    // TT mode on: the microcontroller owns the clock, so the clock only moves when ext_clk toggles
+    bench_sw = 1; #1000;
+    ext_rst_n = 0; #1000; pcycles(6); ext_rst_n = 1; #1000; pcycles(4);   // reset needs clock edges
+    begin : pico_hold
+      reg c0; c0 = led[15];
+      #5000;
+      if (led[15] !== c0) begin $display("FAIL: TT mode clock moved without ext_clk"); errors = errors + 1; end
+      else $display("ok: TT mode holds the clock between steps");
+    end
+    wseen = 0; ppress(8'h00);            // wrong code in room 0
+    if (!wseen) begin $display("FAIL: wrong pulse not seen on ext_uio_o[3]"); errors = errors + 1; end
+    else $display("ok: wrong pulse seen on JB9");
+    dseen = 0; ppress(8'h3C);            // room 0 solved
+    if (!dseen) begin $display("FAIL: door pulse not seen on ext_uio_o[2]"); errors = errors + 1; end
+    else $display("ok: door pulse seen on JB8");
+    ppress(8'h11); ppress(8'h6E); ppress(8'hA4); ppress(8'hD9);        // room 1
+    begin : pico_room2                   // room 2: frame 0xB3A5, three cycles per phase like cocotb serial_bit
+      integer q;
+      for (q = 15; q >= 0; q = q - 1) begin
+        ext_uio[1] = (16'hB3A5 >> q) & 1; pcycles(3); ext_uio[2] = 1; pcycles(3); ext_uio[2] = 0; pcycles(3);
+      end
+      ext_uio[1] = 0;
+    end
+    ppress(8'h00);                       // submit the frame: room 2 -> 3
+    // room 3 race, the cocotb way: pass the check with 0x05, change to 0xF5 after 3 cycles
+    dseen = 0; ext_ui = 8'h05; ext_uio[0] = 1; pcycles(3); ext_ui = 8'hF5; pcycles(4); ext_uio[0] = 0; pcycles(4);
+    if (!dseen) begin $display("FAIL: room 3 race did not open the door at delay 3"); errors = errors + 1; end
+    else $display("ok: room 3 race wins at delay 3 through the external pins");
+    pcycles(3000);                       // let the door animation finish (TICK_BITS = 9 in this bench)
+    expect_digit(4, 1);
+    ext_ui = 0; bench_sw = 0; #1000;
     // step mode: the design clock follows btnU and nothing else
     mode_sw[1] = 1; #1000;
     if (led[15] !== 1'b0) begin $display("FAIL: step mode clock not low"); errors = errors + 1; end

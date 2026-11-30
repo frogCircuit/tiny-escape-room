@@ -28,9 +28,32 @@
  * SW5 (bit 0). P[i] = (seed_hi ^ 0x5C) + i * 0x11. Solving room 4 by timing instead stays
  * possible: watch LED11 in slow mode.
  *
+ * TT MODE (SW7 up): a microcontroller plays the part of the Tiny Tapeout demo board's RP2040.
+ * The design sees exactly the pins it has on the demo board: ui_in, uio_in, clk, rst_n in;
+ * uio_out and uo_out out. Every Pmod pin below is a plain wire to one Pico GPIO, so a script
+ * written against these names runs unchanged on the board with real silicon (only the name to
+ * GPIO table differs). With SW7 down all of these inputs are ignored, so a floating pin cannot
+ * fire a phantom submit; the board switches and buttons work as before.
+ *   JC1,JC2,JC3,JC4,JC7,JC8,JC9,JC10  (ext_ui)       ui_in[0..7]       Pico -> FPGA
+ *   JB1  (ext_uio[0])  uio[0] submit    ORed with btnC                 Pico -> FPGA
+ *   JB2  (ext_uio[1])  uio[1] serial data, ORed with SW0               Pico -> FPGA
+ *   JB3  (ext_uio[2])  uio[2] serial clock, ORed with btnR             Pico -> FPGA
+ *   JB4  (ext_uio_o[0]) uio[3] busy                                    FPGA -> Pico
+ *   JB7  (ext_uio_o[1]) uio[4] serial out                              FPGA -> Pico
+ *   JB8  (ext_uio_o[2]) uio[6] door pulse                              FPGA -> Pico
+ *   JB9  (ext_uio_o[3]) uio[7] wrong-code pulse                        FPGA -> Pico
+ *   JB10 (ext_clk)     clk: the design clock while SW7 is up           Pico -> FPGA
+ *   XA1_P (ext_uio_o[4]) uio[5] buzzer                                 FPGA -> Pico
+ *   XA4_N (ext_rst_n)  rst_n, active low, pulled up                    Pico -> FPGA
+ * Not wired: uo_out (the seven-segment display stays on the board only). The buzzer is also
+ * still on JA8.
+ * With SW7 up the Pico owns the design clock (SW1 is not needed) and every design input is
+ * synchronous to it, so a script can place a pin change between two exact clock edges (room 3)
+ * and count busy cycles (room 4). Door and wrong are one-cycle pulses; the Pico sees them
+ * because it samples after every clock it generates.
+ *
  * The 100 MHz board clock is divided to the demo-board rate (CLK_HALF sets the half
- * period in board cycles: 50 -> 1 MHz). The Pmod serial inputs are not used: a floating
- * pin fires phantom submits.
+ * period in board cycles: 50 -> 1 MHz).
  */
 `default_nettype none
 
@@ -46,6 +69,12 @@ module top #(
     input  wire [15:8] sw,
     input  wire [2:0]  mode_sw,   // SW0 data, SW1 step mode, SW2 slow mode
     input  wire        key_sw,    // SW3: show the room 4 answer key on the LEDs
+    input  wire        bench_sw,  // SW7: TT mode, a microcontroller drives the design
+    input  wire [7:0]  ext_ui,    // JC: ui_in[7:0]
+    input  wire [2:0]  ext_uio,   // JB1..JB3: uio[2:0] (submit, serial data, serial clock)
+    input  wire        ext_clk,   // JB10: clk
+    input  wire        ext_rst_n, // XA4_N: rst_n
+    output wire [4:0]  ext_uio_o, // JB4 busy, JB7 serial out, JB8 door, JB9 wrong, XA1_P buzzer
     input  wire [1:0]  key_idx,   // SW6, SW5: which password byte
     input  wire        btnC,
     input  wire        btnD,
@@ -58,14 +87,35 @@ module top #(
     output wire [15:0] led
 );
 
+  // ---- TT mode inputs: two-flop synchronised to the board clock, gated by SW7 ----
+  reg [7:0] ui_s1 = 8'd0, ui_s2 = 8'd0;
+  reg [2:0] uio_s1 = 3'd0, uio_s2 = 3'd0;
+  reg [1:0] eclk_s = 2'b00, bench_sync = 2'b00, erst_s = 2'b11;
+  always @(posedge clk) begin
+    ui_s1      <= ext_ui;
+    ui_s2      <= ui_s1;
+    uio_s1     <= ext_uio;
+    uio_s2     <= uio_s1;
+    eclk_s     <= {eclk_s[0], ext_clk};
+    erst_s     <= {erst_s[0], ext_rst_n};
+    bench_sync <= {bench_sync[0], bench_sw};
+  end
+  wire bench    = bench_sync[1];
+  wire b_submit = bench & uio_s2[0];
+  wire b_sdata  = bench & uio_s2[1];
+  wire b_sclk   = bench & uio_s2[2];
+  wire b_rst    = bench & ~erst_s[1];      // rst_n is active low
+
   // ---- power-on reset plus reset button, synchronised to the board clock ----
   reg [7:0] por = 8'd0;
   reg [1:0] rst_sync = 2'b00;
   always @(posedge clk) begin
     if (por != 8'hFF) por <= por + 8'd1;
-    rst_sync <= {rst_sync[0], btnD};
+    rst_sync <= {rst_sync[0], btnD | b_rst};
   end
   wire rst_n = (por == 8'hFF) & ~rst_sync[1];
+
+  wire [7:0] ui_byte = bench ? ui_s2 : sw[15:8];
 
   // ---- debounced buttons (wrapper only) ----
   wire submit_db, sclk_db, step_db;
@@ -76,7 +126,7 @@ module top #(
   // ---- mode switches, synchronised ----
   reg [1:0] step_sync = 2'b00, slow_sync = 2'b00;
   always @(posedge clk) begin
-    step_sync <= {step_sync[0], mode_sw[1]};
+    step_sync <= {step_sync[0], mode_sw[1] | bench};
     slow_sync <= {slow_sync[0], mode_sw[2]};
   end
   wire step_mode = step_sync[1];
@@ -90,7 +140,7 @@ module top #(
   always @(posedge clk) begin
     if (step_mode) begin
       div        <= 0;
-      tt_clk_raw <= step_db;
+      tt_clk_raw <= step_db | (bench & eclk_s[1]);
     end else if (div >= half) begin
       div        <= 0;
       tt_clk_raw <= ~tt_clk_raw;
@@ -104,9 +154,9 @@ module top #(
   // ---- the design under test ----
   wire [7:0] uo_out, uio_out, uio_oe;
   tt_um_tiny_escape_room #(.TICK_BITS(TICK_BITS)) dut (
-      .ui_in  (sw[15:8]),
+      .ui_in  (ui_byte),
       .uo_out (uo_out),
-      .uio_in ({5'b00000, sclk_db, mode_sw[0], submit_db}),
+      .uio_in ({5'b00000, sclk_db | b_sclk, mode_sw[0] | b_sdata, submit_db | b_submit}),
       .uio_out(uio_out),
       .uio_oe (uio_oe),
       .ena    (1'b1),
@@ -115,6 +165,7 @@ module top #(
   );
 
   assign ja_out = uio_out[7:3];
+  assign ext_uio_o = {uio_out[5], uio_out[7], uio_out[6], uio_out[4], uio_out[3]};
 
   // ---- LEDs: stretch the one-microsecond door pulse so it can be seen ----
   reg [$clog2(STRETCH_CYCLES+1)-1:0] door_cnt = 0, wrong_cnt = 0, buzz_cnt = 0;
@@ -151,7 +202,7 @@ module top #(
   wire [7:0] key = (seed_hi_cap ^ 8'h5C) + {2'b00, key_idx, 2'b00, key_idx};
 
   assign led = {tt_clk_raw, door_cnt != 0, buzz_cnt != 0, uio_out[4:0],
-                (key_sw & seen_door) ? key : sw[15:8]};
+                (key_sw & seen_door) ? key : ui_byte};
 
   // ---- display, time-multiplexed (active-low segments and anodes) ----
   // Right digit: the room number. Next digit to the left: only segment g, lit
