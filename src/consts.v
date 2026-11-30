@@ -27,7 +27,7 @@ module consts (
   localparam [7:0]  C1  = 8'h5C;     // room 4: P[i] = (seed_hi ^ C1) + i * 8'h11
   localparam [7:0]  CMD_DUMP   = 8'hA5;  // room 5: opens the debug port
   localparam [7:0]  CMD_UNLOCK = 8'h5A;  // room 5: second command
-  localparam [15:0] T7  = 16'h9B95;  // room 7: the mixer output a solver must hit (see rooms/room7.v)
+  localparam [15:0] T7  = 16'hFF59;  // room 7: the mixer output a solver must hit (see rooms/room7.v)
 
   assign s1 = S1;
 

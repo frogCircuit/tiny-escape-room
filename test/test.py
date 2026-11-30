@@ -940,7 +940,7 @@ async def solve_room6(dut):
 # ---- room 7 (Server closet): a reference model written apart from the RTL and from solver/room7.py
 
 X0 = 0x3A91C5E7          # the input T7 was made from (src/consts.v holds only the output T7)
-T7 = 0x9B95
+T7 = 0xFF59
 
 
 def rotl8(x, k):
@@ -948,11 +948,11 @@ def rotl8(x, k):
 
 
 def mix7(x):
-    """Sixteen steps x[k+4] = (rotl8(x[k], 3) + x[k+1]) ^ 0xA9 ^ (k // 4) over the four input bytes,
+    """Sixteen steps x[k+4] = (rotl8(x[k], 3) + x[k+1]) ^ 0x3D ^ (k // 4) over the four input bytes,
     then (x16 ^ x18, x17 ^ x19) as a 16-bit value."""
     w = [(x >> 24) & 255, (x >> 16) & 255, (x >> 8) & 255, x & 255]
     for k in range(16):
-        w.append(((rotl8(w[k], 3) + w[k + 1]) & 255) ^ 0xA9 ^ (k // 4))
+        w.append(((rotl8(w[k], 3) + w[k + 1]) & 255) ^ 0x3D ^ (k // 4))
     return (((w[16] ^ w[18]) << 8) | (w[17] ^ w[19]))
 
 
